@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use dice::Dice;
 
 use crate::{
+    furnish::{Rect, Space, Use},
     ground::{Cell, Field, Ground, beside},
-    plan::{Passage, Room, Style, ends_of},
+    plan::{CELL, Passage, Room, Style, ends_of},
 };
 
 pub type Pt = (f64, f64);
@@ -17,30 +18,100 @@ pub struct Line {
     pub doors: Vec<(Pt, Passage)>,
 }
 
-/// The outline of a corridor's `cells`: one, unless they touch themselves.
-pub fn around(cells: &[Cell]) -> Vec<Vec<Pt>> {
-    let own: BTreeSet<Cell> = cells.iter().copied().collect();
-    let lines = trace(cells, |cell, side| !own.contains(&beside(cell, side)));
-    lines.into_iter().map(open_ring).collect()
-}
+/// Where rough walls have moved the corners of cells to.
+type Moved = BTreeMap<Cell, Pt>;
 
-/// The walls along all corridors: where rock begins, and at the area's edge
-/// but for the ways in. Rooms have walls of their own.
-pub fn corridors(field: &Field, dug: &[Cell], ways_in: &[(Cell, usize)]) -> Vec<Line> {
+/// The walls along all corridors, where rock begins and at the area's edge
+/// but for the ways in, and the floor of each corridor. With `rough` the
+/// walls are uneven. Rooms have walls of their own.
+pub fn corridors(
+    field: &Field,
+    dug: &[Cell],
+    corridors: &[Vec<Cell>],
+    ways_in: &[(Cell, usize)],
+    rough: Option<&mut Dice>,
+) -> (Vec<Line>, Vec<Vec<Pt>>) {
     let lines = trace(dug, |cell, side| match field.at(beside(cell, side)) {
         Some(ground) => ground == Ground::Rock,
         None => !ways_in.contains(&(cell, side)),
     });
-    let line = |points| Line {
-        points,
+    let moved = rough.map_or(Moved::new(), |dice| roughen(field, &lines, dice));
+    let walls = lines.iter().map(|line| Line {
+        points: straightened(line, &moved),
         doors: Vec::new(),
-    };
-    lines.into_iter().map(line).collect()
+    });
+    let floors = corridors.iter().flat_map(|cells| {
+        let own: BTreeSet<Cell> = cells.iter().copied().collect();
+        let lines = trace(cells, |cell, side| !own.contains(&beside(cell, side)));
+        lines.into_iter().map(|line| {
+            let mut ring = straightened(&line, &moved);
+            // The end repeats the start.
+            ring.pop();
+            ring
+        })
+    });
+    (walls.collect(), floors.collect())
+}
+
+/// Moves the corners along `lines` a little into the rock, so that nothing
+/// gets narrower; but none where a room or the area's edge is.
+fn roughen(field: &Field, lines: &[Vec<Cell>], dice: &mut Dice) -> Moved {
+    let mut moved = Moved::new();
+    let mut twice = BTreeSet::new();
+    for line in lines {
+        let closed = line.first() == line.last();
+        let steps = line.len() - 1;
+        for i in usize::from(!closed)..steps {
+            let at = line[i];
+            let before = line[if i == 0 { steps - 1 } else { i - 1 }];
+            let next = line[i + 1];
+            // The rock is on the left hand.
+            let left = |a: Cell, b: Cell| (b.1 - a.1, a.0 - b.0);
+            let (n, m) = (left(before, at), left(at, next));
+            let push = 0.05 + 0.3 * dice.share();
+            let off = |n: i32, m: i32| f64::from((n + m).signum()) * push;
+            let around = [(-1, -1), (0, -1), (-1, 0), (0, 0)];
+            let free = around.iter().all(|(dx, dy)| {
+                let ground = field.at((at.0 + dx, at.1 + dy));
+                matches!(ground, Some(Ground::Rock | Ground::Corridor))
+            });
+            if free {
+                let to = (
+                    f64::from(at.0) + off(n.0, m.0),
+                    f64::from(at.1) + off(n.1, m.1),
+                );
+                // Two lines that touch would come apart.
+                if moved.insert(at, to).is_some() {
+                    twice.insert(at);
+                }
+            }
+        }
+    }
+    moved.retain(|at, _| !twice.contains(at));
+    moved
+}
+
+/// `line` with its corners where they were `moved`, without points in the
+/// middle of straight parts.
+fn straightened(line: &[Cell], moved: &Moved) -> Vec<Pt> {
+    let mut points: Vec<Pt> = Vec::new();
+    for at in line {
+        let to = moved.get(at);
+        let p = to.copied().unwrap_or((f64::from(at.0), f64::from(at.1)));
+        if let [.., a, b] = points[..]
+            && (b.0 - a.0) * (p.1 - b.1) == (b.1 - a.1) * (p.0 - b.0)
+        {
+            points.pop();
+        }
+        points.push(p);
+    }
+    points
 }
 
 /// Joins the sides of `cells` that are a `wall` to lines, clockwise around
-/// the cells; closed ones end where they start.
-fn trace(cells: &[Cell], wall: impl Fn(Cell, usize) -> bool) -> Vec<Vec<Pt>> {
+/// the cells, a point at each cell's corner; closed ones end where they
+/// start.
+fn trace(cells: &[Cell], wall: impl Fn(Cell, usize) -> bool) -> Vec<Vec<Cell>> {
     // Per corner the directions walls leave it in, a bit each: a wall above
     // a cell goes right, one on its right side down, and so on.
     let mut leaving: BTreeMap<Cell, u8> = BTreeMap::new();
@@ -71,7 +142,7 @@ fn trace(cells: &[Cell], wall: impl Fn(Cell, usize) -> bool) -> Vec<Vec<Pt>> {
 
 /// One line from `start`, taken out of `leaving`. Where two lines meet it
 /// turns right, staying with its cell.
-fn follow(start: Cell, leaving: &mut BTreeMap<Cell, u8>) -> Vec<Pt> {
+fn follow(start: Cell, leaving: &mut BTreeMap<Cell, u8>) -> Vec<Cell> {
     let mut line: Vec<Cell> = vec![start];
     let mut at = start;
     let mut side = None;
@@ -83,9 +154,6 @@ fn follow(start: Cell, leaving: &mut BTreeMap<Cell, u8>) -> Vec<Pt> {
         };
         let Some(next) = next else { break };
         *sides &= !(1 << next);
-        if side == Some(next) {
-            line.pop();
-        }
         // Along the top of a cell one goes right, and so on.
         at = beside(at, (next + 1) % 4);
         line.push(at);
@@ -94,14 +162,6 @@ fn follow(start: Cell, leaving: &mut BTreeMap<Cell, u8>) -> Vec<Pt> {
             break;
         }
     }
-    line.into_iter()
-        .map(|(x, y)| (f64::from(x), f64::from(y)))
-        .collect()
-}
-
-/// A closed line without the repeated end.
-fn open_ring(mut line: Vec<Pt>) -> Vec<Pt> {
-    line.pop();
     line
 }
 
@@ -115,10 +175,13 @@ struct Spot {
 }
 
 /// The floor and the walls of `room`.
-pub fn room(room: &Room, dice: &mut Dice) -> (Vec<Pt>, Vec<Line>) {
+pub fn room(room: &Room, field: &Field, dice: &mut Dice) -> (Vec<Pt>, Vec<Line>) {
     let mut spots = spots(room);
     if room.style == Style::Crumbled {
         spots = crumble(room, &spots, dice);
+    }
+    if room.style == Style::Niches {
+        spots = with_niches(room, field, &spots);
     }
     let floor = spots.iter().map(|s| s.at).collect();
     (floor, walls(&spots))
@@ -187,11 +250,11 @@ fn spots(room: &Room) -> Vec<Spot> {
 fn rounded(room: &Room, corner: Pt, (x, y): Pt, side: usize) -> Vec<Pt> {
     let b = room.block;
     let steps = match room.style {
-        Style::Square => return vec![corner],
+        Style::Square | Style::Niches | Style::Cells => return vec![corner],
         Style::CutCorners => 1,
         Style::Round | Style::Crumbled => 5,
     };
-    let r = f64::from(b.corner);
+    let r = f64::from(b.corner.across);
     let center = (corner.0 + x * r, corner.1 + y * r);
     let start = std::f64::consts::PI * (1.0 + side as f64 / 2.0);
     let across = side == 0 || side == 2;
@@ -249,6 +312,156 @@ fn crumble(room: &Room, spots: &[Spot], dice: &mut Dice) -> Vec<Spot> {
         spot.at.1 += (center.1 - spot.at.1) * depth;
     }
     fine
+}
+
+/// Adds niches to the walls, mirrored left and right and up and down, but
+/// only into solid rock.
+fn with_niches(room: &Room, field: &Field, spots: &[Spot]) -> Vec<Spot> {
+    let b = room.block;
+    // Two back to back still have rock between them.
+    let deep = 0.4;
+    let mut out = Vec::new();
+    for (i, &spot) in spots.iter().enumerate() {
+        out.push(spot);
+        let next = spots[(i + 1) % spots.len()].at;
+        if spot.opening.is_some() {
+            continue;
+        }
+        // All corners of the room are whole cells.
+        let long = distance(spot.at, next).round() as i32;
+        let step = |d: f64| d.signum() * f64::from(u8::from(d.abs() > 0.5));
+        let (dx, dy) = (step(next.0 - spot.at.0), step(next.1 - spot.at.1));
+        // Outside is on the left hand.
+        let out_of = (dy * deep, -dx * deep);
+        for k in 0..long {
+            let from = (spot.at.0 + dx * f64::from(k), spot.at.1 + dy * f64::from(k));
+            let to = (from.0 + dx, from.1 + dy);
+            let middle = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+            let (along, all) = if dx == 0.0 {
+                ((middle.1 - f64::from(b.y)) as i32, b.height)
+            } else {
+                ((middle.0 - f64::from(b.x)) as i32, b.width)
+            };
+            let odd = along.min(all - 1 - along) % 2 == 1;
+            let behind = |p: Pt| {
+                (
+                    (p.0 + out_of.0).floor() as i32,
+                    (p.1 + out_of.1).floor() as i32,
+                )
+            };
+            let rock = field.at(behind(middle)) == Some(Ground::Rock);
+            // Beside a door there is wall.
+            let whole = k > 0 && k < long - 1;
+            if odd && rock && whole {
+                let inset = 0.12;
+                let a = (from.0 + dx * inset, from.1 + dy * inset);
+                let z = (to.0 - dx * inset, to.1 - dy * inset);
+                let deeper = |p: Pt| (p.0 + out_of.0, p.1 + out_of.1);
+                out.extend([a, deeper(a), deeper(z), z].map(|at| Spot {
+                    at,
+                    fixed: false,
+                    opening: None,
+                }));
+            }
+        }
+    }
+    out
+}
+
+/// The walls inside a block of cells, and its cells and aisle.
+pub fn cells(room: &Room, dice: &mut Dice) -> (Vec<Line>, Vec<Space>) {
+    let b = room.block;
+    let lying = b.width > b.height;
+    let (long, short) = if lying {
+        (b.width, b.height)
+    } else {
+        (b.height, b.width)
+    };
+    // As if the aisle ran from left to right, then turned.
+    let at = |along: f64, across: f64| {
+        let (x, y) = if lying {
+            (along, across)
+        } else {
+            (across, along)
+        };
+        (f64::from(b.x) + x, f64::from(b.y) + y)
+    };
+    let (long, short, size) = (f64::from(long), f64::from(short), f64::from(CELL));
+    let mut walls = Vec::new();
+    let mut spaces = vec![Space {
+        floor: rectangle(at(0.0, size), at(long, short - size)),
+        use_as: Use::Aisle,
+        ways: Vec::new(),
+    }];
+    for (front, back) in [(size, 0.0), (short - size, short)] {
+        let mut doors = Vec::new();
+        let count = (long / size) as i32;
+        for k in 0..count {
+            let from = f64::from(k) * size;
+            // In line with the grid, so that tokens fit through.
+            let middle = from + 0.5;
+            let passage = match dice.share() {
+                s if s < 0.2 => Passage::Arch,
+                s if s < 0.45 => Passage::Portcullis,
+                _ => Passage::LockedPortcullis,
+            };
+            // A cell without a door has lost it: there is a gap.
+            doors.push((middle, passage));
+            if k > 0 {
+                walls.push(Line {
+                    points: vec![at(from, back), at(from, front)],
+                    doors: Vec::new(),
+                });
+            }
+            let inwards = if back < front { -0.5 } else { 0.5 };
+            spaces.push(Space {
+                floor: rectangle(at(from, back), at(from + size, front)),
+                use_as: Use::Cell,
+                ways: vec![Rect::of(&[
+                    at(middle - 0.5, front),
+                    at(middle + 0.5, front + inwards),
+                ])],
+            });
+        }
+        walls.extend(front_of_cells(&doors, long, |along| at(along, front)));
+    }
+    (walls, spaces)
+}
+
+/// The wall between cells and aisle, with a gap where a door is missing.
+fn front_of_cells(doors: &[(f64, Passage)], long: f64, at: impl Fn(f64) -> Pt) -> Vec<Line> {
+    let mut walls = Vec::new();
+    let mut from = 0.0;
+    let mut own: Vec<(Pt, Passage)> = Vec::new();
+    for &(middle, passage) in doors {
+        if passage == Passage::Arch {
+            // The first gap begins right at the corner.
+            if middle - 0.5 > from {
+                walls.push(Line {
+                    points: vec![at(from), at(middle - 0.5)],
+                    doors: std::mem::take(&mut own),
+                });
+            }
+            from = middle + 0.5;
+        } else {
+            own.push((at(middle), passage));
+        }
+    }
+    walls.push(Line {
+        points: vec![at(from), at(long)],
+        doors: own,
+    });
+    walls
+}
+
+fn rectangle(a: Pt, b: Pt) -> Vec<Pt> {
+    let r = Rect::of(&[a, b]);
+    vec![
+        (r.left, r.top),
+        (r.right, r.top),
+        (r.right, r.bottom),
+        (r.left, r.bottom),
+    ]
 }
 
 /// The outline as walls: one closed line, or the parts between arches.

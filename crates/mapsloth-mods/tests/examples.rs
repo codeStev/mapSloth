@@ -18,7 +18,11 @@ use mapsloth_application::{
     camera::Camera,
     document::new_scene_of,
     editor::SceneEditor,
-    ports::{AssetError, AssetImages, AssetLibrary, DecodedImage, IdGenerator, NoAssets},
+    ports::{
+        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetQuery,
+        AssetSummary, DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo,
+    },
+    progress::Progress,
     selection::Selection,
     snap::{SnapMode, SnapSettings},
     testing::EmptyAssetLibrary,
@@ -62,11 +66,15 @@ fn built(name: &str) -> PathBuf {
 
 /// The runtime of the desktop and the one of Android.
 fn both() -> [(TempDir, WasmModRuntime); 2] {
+    both_with(|| Box::new(EmptyAssetLibrary))
+}
+
+fn both_with(library: fn() -> Box<dyn AssetLibrary + Send>) -> [(TempDir, WasmModRuntime); 2] {
     [WasmModRuntime::new, WasmModRuntime::interpreting].map(|make| {
         let folder = tempfile::tempdir().unwrap();
         let runtime = make(
             folder.path().join("mods"),
-            Arc::new(|| Ok(Box::new(EmptyAssetLibrary) as Box<dyn AssetLibrary + Send>)),
+            Arc::new(move || Ok(library())),
             Arc::new(|| Box::new(Counting)),
         );
         (folder, runtime.unwrap())
@@ -363,6 +371,151 @@ fn the_dungeon_tool_joins_all_rooms_by_corridors_and_doors() {
             "{}",
             h.status
         );
+    }
+}
+
+/// Assets by name, category and size in pixels.
+const FURNITURE: [(&str, &str, u32, u32); 8] = [
+    ("Old Sarcophagus", "objects", 256, 512),
+    ("Iron Candelabra", "objects", 128, 128),
+    ("Bedrock Pile", "objects", 256, 256),
+    ("Oak Table Long", "objects", 768, 256),
+    ("Wall Torch", "objects", 64, 128),
+    ("Oak Crate", "objects", 256, 256),
+    ("Flagstone Grey", "patterns", 512, 512),
+    ("Stone Wall", "walls", 256, 64),
+];
+
+fn furniture_hash(n: usize) -> ContentHash {
+    ContentHash::parse(&format!("sha256-{n:064x}")).unwrap()
+}
+
+/// A library of [`FURNITURE`], found by the beginnings of words.
+struct Furniture;
+
+impl Furniture {
+    fn all() -> impl Iterator<Item = AssetSummary> {
+        let all = FURNITURE.iter().enumerate();
+        all.map(|(n, &(name, category, width, height))| AssetSummary {
+            hash: furniture_hash(n),
+            name: name.into(),
+            category: category.into(),
+            pack: "synthetic".into(),
+            width,
+            height,
+            colorable: false,
+            wall_mounted: false,
+            tintable: false,
+        })
+    }
+}
+
+impl AssetLibrary for Furniture {
+    fn import(&mut self, _: &Path, _: &mut Progress<'_>) -> Result<ImportReport, AssetError> {
+        Err(AssetError::Io("nothing to import".into()))
+    }
+    fn packs(&self) -> Result<Vec<PackInfo>, AssetError> {
+        Ok(Vec::new())
+    }
+    fn denies_third_party(&self, _: &Path) -> Result<Option<String>, AssetError> {
+        Ok(None)
+    }
+    fn search(&self, query: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError> {
+        let matches = |a: &AssetSummary| {
+            let name = a.name.to_lowercase();
+            let begins = |word: &str| name.split(' ').any(|part| part.starts_with(word));
+            query.category.as_ref().is_none_or(|c| *c == a.category)
+                && query.text.split(' ').all(begins)
+        };
+        Ok(Self::all().filter(matches).take(query.limit).collect())
+    }
+    fn count(&self, query: &AssetQuery) -> Result<usize, AssetError> {
+        Ok(self.search(query)?.len())
+    }
+    fn facets(&self, _: &AssetQuery) -> Result<AssetFacets, AssetError> {
+        Ok(AssetFacets::default())
+    }
+    fn asset(&self, hash: &ContentHash) -> Result<Option<AssetSummary>, AssetError> {
+        Ok(Self::all().find(|a| a.hash == *hash))
+    }
+    fn find(&self, _: &str, _: &str) -> Result<Option<ContentHash>, AssetError> {
+        Ok(None)
+    }
+    fn read(&self, _: &ContentHash) -> Result<Vec<u8>, AssetError> {
+        Err(AssetError::Io("no images here".into()))
+    }
+    fn locations(&self, _: &ContentHash) -> Result<Vec<AssetLocation>, AssetError> {
+        Ok(Vec::new())
+    }
+}
+
+/// The dungeon tool building a `theme` (its place in the menu) on the whole
+/// of a map of `size`.
+fn themed(tool: &mut dyn Tool, theme: usize, size: f64) -> Harness {
+    let mut h = Harness::new(size);
+    h.with(|cx| tool.activate(cx));
+    let id = "theme".into();
+    h.with(|cx| tool.panel_event(cx, &PanelEvent::Menu { id, index: theme }));
+    let whole = PanelEvent::Button { id: "whole".into() };
+    h.with(|cx| tool.panel_event(cx, &whole));
+    assert!(h.status.starts_with("Built "), "{}", h.status);
+    h
+}
+
+#[test]
+fn a_crypt_is_furnished_and_lit_from_the_library() {
+    for (_folder, runtime) in both_with(|| Box::new(Furniture)) {
+        let mut parts = start(&runtime, "dungeon-rooms");
+        let tool = parts.tools[0].as_mut();
+        let mut h = themed(tool, 1, 40.0);
+        let nothing_for = "your library has nothing for: ";
+        assert!(h.status.contains(nothing_for), "{}", h.status);
+        assert!(!h.status.contains("sarcophagus"), "{}", h.status);
+
+        let scene = h.scene();
+        let objects = || scene.objects.iter();
+        let of = |n: usize| objects().filter(move |o| o.asset == furniture_hash(n));
+        assert!(of(0).count() > 0, "sarcophagi");
+        assert_eq!(of(1).count(), scene.lights.len(), "a candelabra per light");
+        assert!(!scene.lights.is_empty());
+        let on_floor = |p: Point| scene.fills.iter().any(|f| f.contains(p));
+        assert!(objects().all(|o| on_floor(o.transform.position)));
+        let stone = Some(furniture_hash(7));
+        assert!(scene.walls.iter().all(|w| w.style == stone));
+
+        let before = (scene.lights.clone(), scene.objects.clone());
+        let again = PanelEvent::Button { id: "again".into() };
+        h.with(|cx| tool.panel_event(cx, &again));
+        let kept = |l| h.scene().lights.contains(l);
+        assert!(!before.0.iter().any(kept), "in place of the first");
+        h.editor.undo().unwrap();
+        assert_eq!(h.scene().lights, before.0);
+        assert_eq!(h.scene().objects, before.1, "one step to undo");
+    }
+}
+
+#[test]
+fn a_prison_has_cells_and_no_furniture_but_what_its_name_says() {
+    for (_folder, runtime) in both_with(|| Box::new(Furniture)) {
+        let mut parts = start(&runtime, "dungeon-rooms");
+        let h = themed(parts.tools[0].as_mut(), 2, 100.0);
+        let bars = |d: &&Door| d.kind == DoorKind::Portcullis;
+        assert!(h.scene().doors.iter().filter(bars).count() > 6);
+        let objects = || h.scene().objects.iter();
+        let bedrock = furniture_hash(2);
+        assert!(objects().all(|o| o.asset != bedrock), "bedrock is no bed");
+        assert!(objects().count() > 20);
+    }
+}
+
+#[test]
+fn without_a_library_a_mine_is_built_and_lit_all_the_same() {
+    for (_folder, runtime) in both() {
+        let mut parts = start(&runtime, "dungeon-rooms");
+        let h = themed(parts.tools[0].as_mut(), 3, 40.0);
+        assert!(!h.scene().walls.is_empty() && !h.scene().lights.is_empty());
+        assert!(h.scene().objects.is_empty());
+        assert!(h.status.contains(" more"), "{}", h.status);
     }
 }
 

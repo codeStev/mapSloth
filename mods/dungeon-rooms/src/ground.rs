@@ -3,6 +3,8 @@
 
 use std::{cmp::Reverse, collections::BinaryHeap};
 
+use dice::Dice;
+
 /// A cell, by its column and row.
 pub type Cell = (i32, i32);
 
@@ -43,7 +45,15 @@ pub struct Block {
     pub height: i32,
     /// This many cells from its corners there are no ports; they may be cut
     /// off or round.
-    pub corner: i32,
+    pub corner: Along,
+}
+
+/// How many cells at both ends of a wall: of those above and below, and of
+/// those at the sides.
+#[derive(Clone, Copy)]
+pub struct Along {
+    pub across: i32,
+    pub down: i32,
 }
 
 impl Block {
@@ -57,8 +67,8 @@ impl Block {
 
     /// The cells outside its walls where corridors may arrive.
     fn ports(self, room: usize) -> impl Iterator<Item = Port> {
-        let across = self.corner..self.width - self.corner;
-        let down = self.corner..self.height - self.corner;
+        let across = self.corner.across..self.width - self.corner.across;
+        let down = self.corner.down..self.height - self.corner.down;
         let port = move |side, cell| Port { room, side, cell };
         across
             .flat_map(move |i| {
@@ -80,6 +90,8 @@ pub struct Field {
     pub width: i32,
     pub height: i32,
     ground: Vec<Ground>,
+    /// What digging a cell costs on top: makes corridors wind.
+    hard: Vec<u32>,
     blocks: Vec<Block>,
 }
 
@@ -89,6 +101,7 @@ impl Field {
             width,
             height,
             ground: vec![Ground::Rock; (width * height) as usize],
+            hard: vec![0; (width * height) as usize],
             blocks,
         };
         for (room, b) in field.blocks.clone().iter().enumerate() {
@@ -99,6 +112,13 @@ impl Field {
             }
         }
         field
+    }
+
+    /// Makes some rock harder than other, so that corridors go around it.
+    pub fn harden(&mut self, dice: &mut Dice) {
+        for hard in &mut self.hard {
+            *hard = dice.below(9);
+        }
     }
 
     fn index(&self, (x, y): Cell) -> Option<usize> {
@@ -149,11 +169,11 @@ impl Field {
     /// Whether the wall runs straight there.
     pub fn takes(&self, port: Port) -> bool {
         let b = self.blocks[port.room];
-        let (at, long) = match port.side {
-            0 | 2 => (port.cell.0 - b.x, b.width),
-            _ => (port.cell.1 - b.y, b.height),
+        let (at, long, corner) = match port.side {
+            0 | 2 => (port.cell.0 - b.x, b.width, b.corner.across),
+            _ => (port.cell.1 - b.y, b.height, b.corner.down),
         };
-        at >= b.corner && at < long - b.corner
+        at >= corner && at < long - corner
     }
 
     pub fn ports(&self, room: usize) -> impl Iterator<Item = Port> {
@@ -224,7 +244,7 @@ impl Search {
                     continue;
                 }
                 let turns = from != NONE && beside(field.cell(from), side) != cell;
-                let cost = cost + if turns { 6 } else { 2 };
+                let cost = cost + field.hard[n] + if turns { 6 } else { 2 };
                 if cost < self.cost[n] {
                     self.cost[n] = cost;
                     self.before[n] = i;
