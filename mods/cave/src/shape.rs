@@ -1,7 +1,7 @@
 //! The shape of a cave: caverns grown on a fine grid from random rock,
 //! joined by passages, then outlined as ragged walls.
 
-use crate::dice::Dice;
+use dice::Dice;
 
 pub type Pt = (f64, f64);
 

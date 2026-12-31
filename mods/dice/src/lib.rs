@@ -1,4 +1,5 @@
-//! Repeatable random numbers (xorshift): mods have no random source.
+//! Repeatable random numbers (xorshift) for the example mods, which have no
+//! random source.
 
 pub struct Dice(u64);
 
@@ -19,6 +20,11 @@ impl Dice {
     /// 0 up to but without 1.
     pub fn share(&mut self) -> f64 {
         (self.next() >> 11) as f64 / (1_u64 << 53) as f64
+    }
+
+    /// True for `share` of all throws, 0 to 1.
+    pub fn chance(&mut self, share: f64) -> bool {
+        self.share() < share
     }
 
     fn next(&mut self) -> u64 {

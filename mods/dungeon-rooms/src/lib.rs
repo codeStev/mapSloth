@@ -1,4 +1,5 @@
-//! Example mod: a command that splits the map into rooms with doors.
+//! Example mod: a tool that builds a dungeon into the area dragged over, and
+//! a command that fills the whole map with one.
 
 wit_bindgen::generate!({
     path: "../../crates/mapsloth-mods/wit",
@@ -7,23 +8,139 @@ wit_bindgen::generate!({
         world dungeon-rooms {
             import mapsloth:mods/map-read@1.0.0;
             import mapsloth:mods/map-edit@1.0.0;
+            import mapsloth:mods/canvas@1.0.0;
             export mapsloth:mods/commands@1.0.0;
+            export mapsloth:mods/tools@1.0.0;
         }
     ",
     generate_all,
 });
 
-use exports::mapsloth::mods::commands::{Command, Guest};
-use mapsloth::mods::{
-    map_edit, map_read,
-    types::{Blocking, DoorKind, NewDoor, NewWall, Point, Stops},
+mod ground;
+mod outline;
+mod plan;
+
+use std::cell::RefCell;
+
+use dice::Dice;
+use exports::mapsloth::mods::{
+    commands::{self, Command},
+    tools::{self, Change, Event, Key, Phase, Tool},
 };
+use mapsloth::mods::{
+    canvas::{self, Button, Line, Look, Number, Shape, Slot, Widget},
+    map_edit, map_read,
+    types::{Blocking, DoorKind, DoorState, NewDoor, NewFloor, NewWall, Point, Stops},
+};
+use outline::Line as WallLine;
+use plan::{Dungeon, Passage, Plan, SMALLEST};
 
 struct DungeonRooms;
 
 export!(DungeonRooms);
 
-impl Guest for DungeonRooms {
+/// What the tool remembers between events.
+struct State {
+    settings: Settings,
+    floor: Option<String>,
+    wall: Option<String>,
+    /// Where the drag began.
+    from: Option<Point>,
+    /// The last dungeon's area and everything built there, for *Build
+    /// again*.
+    last: Option<(Area, Vec<String>)>,
+    /// Dungeons built, so that each is another one: mods have no clock.
+    count: u64,
+}
+
+/// As in the panel.
+struct Settings {
+    /// In percent, like `crumbled`.
+    full: f64,
+    crumbled: f64,
+    secret: f64,
+    ways_in: f64,
+}
+
+impl Settings {
+    const USUAL: Self = Self {
+        full: 50.0,
+        crumbled: 20.0,
+        secret: 1.0,
+        ways_in: 1.0,
+    };
+
+    fn plan(&self, area: Area) -> Plan {
+        Plan {
+            width: area.width as i32,
+            height: area.height as i32,
+            full: self.full / 100.0,
+            crumbled: self.crumbled / 100.0,
+            secret_rooms: self.secret as usize,
+            ways_in: self.ways_in as usize,
+        }
+    }
+}
+
+thread_local! {
+    static STATE: RefCell<State> = const {
+        RefCell::new(State {
+            settings: Settings::USUAL,
+            floor: None,
+            wall: None,
+            from: None,
+            last: None,
+            count: 0,
+        })
+    };
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Area {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+impl Area {
+    fn whole_map() -> Self {
+        Self::between(Point { x: 0.0, y: 0.0 }, map_read::info().size)
+    }
+
+    /// The whole cells between two corners, as far as they are on the map.
+    fn between(a: Point, b: Point) -> Self {
+        let size = map_read::info().size;
+        let (x, right) = (
+            a.x.min(b.x).max(0.0).round(),
+            a.x.max(b.x).min(size.x).floor(),
+        );
+        let (y, bottom) = (
+            a.y.min(b.y).max(0.0).round(),
+            a.y.max(b.y).min(size.y).floor(),
+        );
+        Self {
+            x,
+            y,
+            width: (right - x).max(0.0),
+            height: (bottom - y).max(0.0),
+        }
+    }
+
+    fn outline(self) -> Vec<Point> {
+        let (right, bottom) = (self.x + self.width, self.y + self.height);
+        [
+            (self.x, self.y),
+            (right, self.y),
+            (right, bottom),
+            (self.x, bottom),
+        ]
+        .map(|(x, y)| Point { x, y })
+        .to_vec()
+    }
+}
+
+impl commands::Guest for DungeonRooms {
     fn list_commands() -> Vec<Command> {
         vec![Command {
             id: "make-rooms".into(),
@@ -32,123 +149,233 @@ impl Guest for DungeonRooms {
     }
 
     fn run(_command: String) -> Result<String, String> {
-        let size = map_read::info().size;
-        let (width, height) = (size.x as u32, size.y as u32);
-        if width.min(height) < 2 * SMALLEST {
-            return Err(format!("The map is too small: {width} × {height}"));
-        }
-        // Mods have no clock: the walls already there make the difference,
-        // so running it again after an undo gives the same rooms.
-        let seed = map_read::walls().len() as u64;
-        let mut dice = Dice(0x9E37_79B9_7F4A_7C15 ^ (seed + 1));
-        let all = Room {
-            x: 0,
-            y: 0,
-            width,
-            height,
-        };
-        wall(&[(0, 0), (width, 0), (width, height), (0, height), (0, 0)])?;
-        let rooms = split(all, &mut dice)?;
-        Ok(format!("Made {rooms} rooms"))
+        let whole = Area::whole_map();
+        // The walls already there make the difference: running it again
+        // after an undo gives the same rooms.
+        let dice = &mut Dice::new(map_read::walls().len() as u64);
+        let dungeon = plan::build(&Settings::USUAL.plan(whole), dice).ok_or_else(too_small)?;
+        let rooms = dungeon.rooms;
+        build(dungeon, whole, None, None)?;
+        Ok(format!("Made {}", count_of(rooms)))
     }
 }
 
-/// The shortest side of a room, in cells.
-const SMALLEST: u32 = 4;
+impl tools::Guest for DungeonRooms {
+    fn list_tools() -> Vec<Tool> {
+        vec![Tool {
+            id: "dungeon".into(),
+            name: "Dungeon".into(),
+            hint: "Drag over the area to build a dungeon in; Esc cancels".into(),
+            touch_hint: "Drag over the area to build a dungeon in".into(),
+            icon: "M3 3H11V6H16V3H21V11H18V16H21V21H12V16H16V11H16V8H11V11H8V15H9V21H3V15H6V11H3Z"
+                .into(),
+        }]
+    }
 
-struct Room {
-    x: u32,
-    y: u32,
-    width: u32,
-    height: u32,
+    fn handle(_tool: String, event: Event) -> bool {
+        STATE.with_borrow_mut(|state| handle(state, event))
+    }
 }
 
-/// Splits `room` with walls until its parts are small; returns how many.
-fn split(room: Room, dice: &mut Dice) -> Result<u32, String> {
-    let across = room.width >= room.height;
-    let long = if across { room.width } else { room.height };
-    if long < 2 * SMALLEST {
-        return Ok(1);
+fn handle(state: &mut State, event: Event) -> bool {
+    match event {
+        Event::Start => {}
+        Event::Stop => state.from = None,
+        Event::Pointer(p) => match (p.phase, state.from) {
+            (Phase::Press, _) => state.from = Some(p.snapped),
+            (Phase::Drag, Some(from)) => {
+                canvas::draw(&[Shape::Line(Line {
+                    points: Area::between(from, p.snapped).outline(),
+                    closed: true,
+                    look: Look::Draft,
+                })]);
+                return true;
+            }
+            (Phase::Release, Some(from)) => {
+                state.from = None;
+                canvas::draw(&[]);
+                replace(state, Area::between(from, p.snapped), Vec::new());
+            }
+            _ => return false,
+        },
+        Event::Key(Key::Cancel) if state.from.is_some() => {
+            state.from = None;
+            canvas::draw(&[]);
+        }
+        Event::Key(_) => return false,
+        Event::Panel((id, change)) => match (id.as_str(), change) {
+            ("full", Change::Number(n)) => state.settings.full = n,
+            ("crumbled", Change::Number(n)) => state.settings.crumbled = n,
+            ("secret", Change::Number(n)) => state.settings.secret = n.round(),
+            ("ways-in", Change::Number(n)) => state.settings.ways_in = n.round(),
+            ("floor", Change::Asset(asset)) => state.floor = asset,
+            ("wall", Change::Asset(asset)) => state.wall = asset,
+            ("whole", Change::Pressed) => {
+                let whole = Area::whole_map();
+                // Pressed once more, it is another dungeon, not one on top.
+                let built = state.last.take_if(|(area, _)| *area == whole);
+                replace(
+                    state,
+                    whole,
+                    built.map(|(_, built)| built).unwrap_or_default(),
+                );
+            }
+            ("again", Change::Pressed) => {
+                if let Some((area, built)) = state.last.take() {
+                    replace(state, area, built);
+                }
+            }
+            _ => return false,
+        },
+        Event::AssetPicked(asset) => state.floor = Some(asset),
     }
-    let cut = SMALLEST + dice.below(long - 2 * SMALLEST + 1);
-    let (first, second, from, to) = if across {
-        let x = room.x + cut;
-        (
-            Room { width: cut, ..room },
-            Room {
-                x,
-                width: room.width - cut,
-                ..room
-            },
-            (x, room.y),
-            (x, room.y + room.height),
-        )
-    } else {
-        let y = room.y + cut;
-        (
-            Room {
-                height: cut,
-                ..room
-            },
-            Room {
-                y,
-                height: room.height - cut,
-                ..room
-            },
-            (room.x, y),
-            (room.x + room.width, y),
-        )
+    canvas::show_panel(&panel(state));
+    true
+}
+
+fn panel(state: &State) -> Vec<Widget> {
+    let number = |id: &str, label: &str, max: f64, value: f64| {
+        Widget::Number(Number {
+            id: id.into(),
+            label: label.into(),
+            min: 0.0,
+            max,
+            value,
+            unit: String::new(),
+        })
     };
-    let id = wall(&[from, to])?;
-    let short = if across { room.height } else { room.width };
-    let along = f64::from(dice.below(short)) + 0.5;
-    let at = if across {
-        Point {
-            x: f64::from(from.0),
-            y: f64::from(from.1) + along,
-        }
-    } else {
-        Point {
-            x: f64::from(from.0) + along,
-            y: f64::from(from.1),
-        }
+    let slot = |id: &str, label: &str, asset: &Option<String>| {
+        Widget::Slot(Slot {
+            id: id.into(),
+            label: label.into(),
+            asset: asset.clone(),
+        })
     };
-    map_edit::add_door(&NewDoor {
-        wall: id,
+    let button = |id: &str, label: &str, enabled: bool| {
+        Widget::Button(Button {
+            id: id.into(),
+            label: label.into(),
+            enabled,
+        })
+    };
+    vec![
+        number("full", "How full (%)", 100.0, state.settings.full),
+        number(
+            "crumbled",
+            "Fallen-in rooms (%)",
+            100.0,
+            state.settings.crumbled,
+        ),
+        number("secret", "Secret rooms", 5.0, state.settings.secret),
+        number("ways-in", "Ways in", 4.0, state.settings.ways_in),
+        slot("floor", "Floor texture", &state.floor),
+        slot("wall", "Wall texture", &state.wall),
+        button("whole", "Build on the whole map", true),
+        button("again", "Build again", state.last.is_some()),
+        Widget::Hint(
+            "Build again replaces the last dungeon with another one, with the settings above."
+                .into(),
+        ),
+    ]
+}
+
+/// Builds a dungeon into `area` in place of what was `built` there before.
+fn replace(state: &mut State, area: Area, mut built: Vec<String>) {
+    state.count += 1;
+    // The place counts too: the first dungeons of two maps differ.
+    let place = (area.x * 7.0 + area.y * 131.0 + area.width * 1009.0 + area.height * 9176.0) as u64;
+    let dice = &mut Dice::new((place << 20) + state.count);
+    let Some(dungeon) = plan::build(&state.settings.plan(area), dice) else {
+        canvas::say(&too_small());
+        return;
+    };
+    // Some may be gone already, undone or removed by hand.
+    for id in &built {
+        let _ = map_edit::remove(id);
+    }
+    let rooms = count_of(dungeon.rooms);
+    match build(dungeon, area, state.floor.as_ref(), state.wall.as_ref()) {
+        Ok(new) => {
+            canvas::say(&format!(
+                "Built {rooms}; Build again makes another dungeon here"
+            ));
+            // The old ones stay known: an undo brings them back.
+            built.extend(new);
+        }
+        Err(e) => canvas::say(&format!("Could not build the dungeon: {e}")),
+    }
+    state.last = Some((area, built));
+}
+
+fn too_small() -> String {
+    format!("Too small for a dungeon: it needs at least {SMALLEST} × {SMALLEST} cells")
+}
+
+fn count_of(rooms: usize) -> String {
+    match rooms {
+        1 => "1 room".into(),
+        n => format!("{n} rooms"),
+    }
+}
+
+/// Puts `dungeon` on the map; returns its walls and floors. Doors go with
+/// their walls.
+fn build(
+    dungeon: Dungeon,
+    area: Area,
+    floor: Option<&String>,
+    wall: Option<&String>,
+) -> Result<Vec<String>, String> {
+    let on_map = |(x, y): outline::Pt| Point {
+        x: area.x + x,
+        y: area.y + y,
+    };
+    let mut new = Vec::new();
+    if let Some(texture) = floor {
+        for outline in dungeon.floors {
+            new.push(map_edit::add_floor(&NewFloor {
+                outline: outline.into_iter().map(on_map).collect(),
+                texture: texture.clone(),
+                scale: 1.0,
+            })?);
+        }
+    }
+    for WallLine { points, doors } in dungeon.walls {
+        let id = map_edit::add_wall(&NewWall {
+            points: points.into_iter().map(on_map).collect(),
+            blocks: Blocking {
+                movement: Stops::Everything,
+                sight: Stops::Everything,
+                light: Stops::Everything,
+                sound: Stops::Everything,
+            },
+            texture: wall.cloned(),
+            thickness: None,
+            shadow: false,
+        })?;
+        for (at, passage) in doors {
+            add_door(&id, on_map(at), passage)?;
+        }
+        new.push(id);
+    }
+    Ok(new)
+}
+
+fn add_door(wall: &str, at: Point, passage: Passage) -> Result<(), String> {
+    let (kind, state) = match passage {
+        Passage::Arch => return Ok(()),
+        Passage::Door => (DoorKind::Door, DoorState::Closed),
+        Passage::OpenDoor => (DoorKind::Door, DoorState::Open),
+        Passage::LockedDoor => (DoorKind::Door, DoorState::Locked),
+        Passage::BrokenDoor => (DoorKind::Door, DoorState::Broken),
+        Passage::Portcullis => (DoorKind::Portcullis, DoorState::Closed),
+        Passage::SecretDoor => (DoorKind::Secret, DoorState::Closed),
+    };
+    let door = map_edit::add_door(&NewDoor {
+        wall: wall.into(),
         at,
         width: 1.0,
-        kind: DoorKind::Door,
+        kind,
     })?;
-    Ok(split(first, dice)? + split(second, dice)?)
-}
-
-fn wall(points: &[(u32, u32)]) -> Result<String, String> {
-    let point = |&(x, y): &(u32, u32)| Point {
-        x: f64::from(x),
-        y: f64::from(y),
-    };
-    map_edit::add_wall(&NewWall {
-        points: points.iter().map(point).collect(),
-        blocks: Blocking {
-            movement: Stops::Everything,
-            sight: Stops::Everything,
-            light: Stops::Everything,
-            sound: Stops::Everything,
-        },
-        texture: None,
-        thickness: None,
-        shadow: false,
-    })
-}
-
-/// Repeatable random numbers (xorshift).
-struct Dice(u64);
-
-impl Dice {
-    fn below(&mut self, end: u32) -> u32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        ((self.0 >> 32) % u64::from(end)) as u32
-    }
+    map_edit::set_door_state(&door, state)
 }
