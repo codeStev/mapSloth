@@ -3,8 +3,10 @@
 use dice::Dice;
 
 use crate::{
-    ground::{Block, Cell, Field, Ground, Port, Search, beside},
+    furnish::{Rect, Space, Use},
+    ground::{Along, Block, Cell, Field, Ground, Port, Search, beside},
     outline::{self, Line, Pt},
+    theme::{Doors, Layout},
 };
 
 /// What to build. Lengths are in cells.
@@ -18,6 +20,7 @@ pub struct Plan {
     pub crumbled: f64,
     pub secret_rooms: usize,
     pub ways_in: usize,
+    pub layout: Layout,
 }
 
 /// The shortest side of a dungeon, in cells.
@@ -27,6 +30,10 @@ pub struct Dungeon {
     pub walls: Vec<Line>,
     pub floors: Vec<Vec<Pt>>,
     pub rooms: usize,
+    /// To furnish.
+    pub spaces: Vec<Space>,
+    /// Where lamps hang in the corridors.
+    pub lamps: Vec<Pt>,
 }
 
 /// How one gets through a room's wall.
@@ -39,6 +46,7 @@ pub enum Passage {
     LockedDoor,
     BrokenDoor,
     Portcullis,
+    LockedPortcullis,
     SecretDoor,
 }
 
@@ -49,6 +57,10 @@ pub enum Style {
     Round,
     /// Fallen in: more cave than room.
     Crumbled,
+    /// Square, with small niches along the walls.
+    Niches,
+    /// Cells on both sides of an aisle.
+    Cells,
 }
 
 pub struct Room {
@@ -63,18 +75,22 @@ pub fn build(plan: &Plan, dice: &mut Dice) -> Option<Dungeon> {
         return None;
     }
     let rooms = place_rooms(plan, dice);
-    let field = Field::new(
+    let mut field = Field::new(
         plan.width,
         plan.height,
         rooms.iter().map(|r| r.block).collect(),
     );
+    if plan.layout.tunnels {
+        field.harden(dice);
+    }
     let mut works = Works {
+        layout: plan.layout,
         field,
         rooms,
         dug: Vec::new(),
         joined: Vec::new(),
         secret: Vec::new(),
-        floors: Vec::new(),
+        corridors: Vec::new(),
         ways_in: Vec::new(),
     };
     works.join_rooms(dice);
@@ -95,7 +111,7 @@ fn place_rooms(plan: &Plan, dice: &mut Dice) -> Vec<Room> {
     let short = plan.width.min(plan.height);
     let mut rooms: Vec<Room> = Vec::new();
     let mut taken = 0;
-    for _ in 0..(area / 2).min(2_500) {
+    for n in 0..(area / 2).min(2_500) {
         if f64::from(taken) >= wanted {
             break;
         }
@@ -111,9 +127,27 @@ fn place_rooms(plan: &Plan, dice: &mut Dice) -> Vec<Room> {
             };
             (side(dice), side(dice))
         };
+        // A prison wants its cells, whatever else there is.
+        let cells = match rooms.len() {
+            0 => 0.0,
+            1 if plan.layout.cell_blocks > 0.0 && n < 100 => 1.0,
+            _ => plan.layout.cell_blocks,
+        };
+        let is_cells = short >= 12 && dice.chance(cells);
+        let (width, height) = if is_cells {
+            // Two cells deep on each side of the aisle, two wide each.
+            let long = 6 + 2 * dice.below((short as u32 - 8) / 2).min(3) as i32;
+            turned(long, CELL * 2 + 1, dice)
+        } else {
+            (width, height)
+        };
         let x = 1 + dice.below((plan.width - width - 1) as u32) as i32;
         let y = 1 + dice.below((plan.height - height - 1) as u32) as i32;
-        let style = style_of(width, height, rooms.is_empty(), plan.crumbled, dice);
+        let style = if is_cells {
+            Style::Cells
+        } else {
+            style_of(width, height, rooms.is_empty(), plan, dice)
+        };
         let block = Block {
             x,
             y,
@@ -140,29 +174,47 @@ fn turned(a: i32, b: i32, dice: &mut Dice) -> (i32, i32) {
     if dice.chance(0.5) { (a, b) } else { (b, a) }
 }
 
-fn style_of(width: i32, height: i32, hall: bool, crumbled: f64, dice: &mut Dice) -> Style {
+fn style_of(width: i32, height: i32, hall: bool, plan: &Plan, dice: &mut Dice) -> Style {
     let short = width.min(height);
-    if !hall && short >= 4 && dice.chance(crumbled) {
+    let layout = &plan.layout;
+    let crumbled = plan.crumbled.max(layout.crumbled);
+    let all = layout.crumbled >= 1.0;
+    if all || !hall && short >= 4 && dice.chance(crumbled) {
         return Style::Crumbled;
     }
     match dice.share() {
-        s if s < 0.2 && short >= 5 => Style::CutCorners,
-        s if s > 0.8 && short >= 5 => Style::Round,
+        s if s < layout.cut_corners && short >= 5 => Style::CutCorners,
+        s if s > 1.0 - layout.round && short >= 5 => Style::Round,
+        _ if short >= 4 && dice.chance(layout.niches) => Style::Niches,
         _ => Style::Square,
     }
 }
 
 /// How many cells at the corners of a room are not for doors.
-fn corner_of(style: Style, width: i32, height: i32) -> i32 {
+fn corner_of(style: Style, width: i32, height: i32) -> Along {
+    let both = |n| Along { across: n, down: n };
     match style {
         // No doors right in a corner either.
-        Style::Square | Style::CutCorners => 1,
-        Style::Round | Style::Crumbled => (width.min(height) - 1) / 2,
+        Style::Square | Style::CutCorners | Style::Niches => both(1),
+        Style::Round | Style::Crumbled => both((width.min(height) - 1) / 2),
+        // Only at the ends of the aisle.
+        Style::Cells if width > height => Along {
+            across: width,
+            down: CELL,
+        },
+        Style::Cells => Along {
+            across: CELL,
+            down: height,
+        },
     }
 }
 
+/// The width and depth of a prison cell.
+pub const CELL: i32 = 2;
+
 /// A dungeon being dug.
 struct Works {
+    layout: Layout,
     field: Field,
     rooms: Vec<Room>,
     /// The corridors' cells.
@@ -171,8 +223,8 @@ struct Works {
     joined: Vec<(usize, usize)>,
     /// Rooms behind a secret door: no other corridor arrives there.
     secret: Vec<usize>,
-    /// The corridors' floors.
-    floors: Vec<Vec<Pt>>,
+    /// The same, each corridor by itself.
+    corridors: Vec<Vec<Cell>>,
     ways_in: Vec<(Cell, usize)>,
 }
 
@@ -275,7 +327,7 @@ impl Works {
             self.field.set(cell, Ground::Corridor);
         }
         self.dug.extend(cells);
-        self.floors.extend(outline::around(cells));
+        self.corridors.push(cells.to_vec());
     }
 
     /// Picks the smallest rooms at the end of a way, best those that haven't
@@ -406,7 +458,7 @@ impl Works {
             let last = room.doors.len() == 1;
             for (_, passage) in &mut room.doors {
                 if *passage == Passage::Door {
-                    *passage = passage_of(room.style, n == 0, last, dice);
+                    *passage = passage_of(room.style, n == 0, last, &self.layout.doors, dice);
                 }
             }
         }
@@ -416,41 +468,93 @@ impl Works {
     }
 
     fn drawn(self, dice: &mut Dice) -> Dungeon {
-        let open: Vec<&Room> = self.rooms.iter().filter(|r| !r.doors.is_empty()).collect();
-        // A dungeon of one room needs no door to be one.
-        let rooms = if open.is_empty() {
-            self.rooms.iter().take(1).collect()
-        } else {
-            open
-        };
+        let mut rooms: Vec<usize> = (0..self.rooms.len())
+            .filter(|&r| !self.rooms[r].doors.is_empty())
+            .collect();
+        if rooms.is_empty() {
+            // A dungeon of one room needs no door to be one.
+            rooms.push(0);
+        }
+        let rough = self.layout.tunnels.then_some(&mut *dice);
+        let (walls, floors) = outline::corridors(
+            &self.field,
+            &self.dug,
+            &self.corridors,
+            &self.ways_in,
+            rough,
+        );
         let mut dungeon = Dungeon {
-            walls: outline::corridors(&self.field, &self.dug, &self.ways_in),
-            floors: self.floors,
+            walls,
+            floors,
             rooms: rooms.len(),
+            spaces: Vec::new(),
+            lamps: self.lamps(),
         };
-        for room in rooms {
-            let (floor, walls) = outline::room(room, dice);
-            dungeon.floors.push(floor);
+        for r in rooms {
+            let room = &self.rooms[r];
+            let (floor, walls) = outline::room(room, &self.field, dice);
             dungeon.walls.extend(walls);
+            let use_as = match r {
+                0 => Use::Hall,
+                _ if self.secret.contains(&r) => Use::Secret,
+                _ => Use::Room,
+            };
+            if room.style == Style::Cells {
+                let (walls, spaces) = outline::cells(room, dice);
+                dungeon.walls.extend(walls);
+                dungeon.spaces.extend(spaces);
+            } else {
+                dungeon.spaces.push(Space {
+                    floor: floor.clone(),
+                    use_as,
+                    ways: room.doors.iter().map(|&(port, _)| way_to(port)).collect(),
+                });
+            }
+            dungeon.floors.push(floor);
         }
         dungeon
     }
+
+    /// Lamps along the corridors, not in front of doors.
+    fn lamps(&self) -> Vec<Pt> {
+        let every = self.layout.corridor_lamps;
+        if every == 0 {
+            return Vec::new();
+        }
+        let free = |cell: &&Cell| self.field.walls_at(**cell).next().is_none();
+        let cells = self.dug.iter().filter(free).skip(every / 2).step_by(every);
+        cells
+            .map(|&(x, y)| (f64::from(x) + 0.5, f64::from(y) + 0.5))
+            .collect()
+    }
 }
 
-fn passage_of(style: Style, hall: bool, last: bool, dice: &mut Dice) -> Passage {
+fn passage_of(style: Style, hall: bool, last: bool, doors: &Doors, dice: &mut Dice) -> Passage {
     let pick = dice.share();
+    let portcullis = doors.arch + doors.portcullis;
     match style {
-        Style::Crumbled if pick < 0.75 => Passage::Arch,
+        Style::Crumbled if pick < doors.arch.max(0.75) => Passage::Arch,
         Style::Crumbled => Passage::BrokenDoor,
-        _ if hall && pick < 0.3 => Passage::Portcullis,
-        _ if last && pick < 0.3 => Passage::LockedDoor,
-        _ => match pick {
-            p if p < 0.36 => Passage::Arch,
-            p if p < 0.44 => Passage::Portcullis,
-            p if p < 0.54 => Passage::OpenDoor,
-            _ => Passage::Door,
-        },
+        _ if hall && pick < doors.portcullis.max(0.3) => Passage::Portcullis,
+        _ if last && pick < doors.locked => Passage::LockedDoor,
+        _ if pick < doors.arch => Passage::Arch,
+        _ if pick < portcullis => Passage::Portcullis,
+        _ if pick < portcullis + doors.open => Passage::OpenDoor,
+        _ => Passage::Door,
     }
+}
+
+/// The floor right behind `port`, inside the room.
+fn way_to(port: Port) -> Rect {
+    let (a, b) = ends_of(port);
+    let deep = 1.1;
+    let inner = match port.side {
+        0 => (a.0, a.1 + deep),
+        1 => (a.0 - deep, a.1),
+        2 => (a.0, a.1 - deep),
+        _ => (a.0 + deep, a.1),
+    };
+    Rect::of(&[a, b, inner])
 }
 
 /// Where `port` is on the wall it goes through: both ends, clockwise around

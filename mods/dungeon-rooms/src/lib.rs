@@ -8,6 +8,7 @@ wit_bindgen::generate!({
         world dungeon-rooms {
             import mapsloth:mods/map-read@1.0.0;
             import mapsloth:mods/map-edit@1.0.0;
+            import mapsloth:mods/assets@1.0.0;
             import mapsloth:mods/canvas@1.0.0;
             export mapsloth:mods/commands@1.0.0;
             export mapsloth:mods/tools@1.0.0;
@@ -16,9 +17,12 @@ wit_bindgen::generate!({
     generate_all,
 });
 
+mod furnish;
 mod ground;
 mod outline;
 mod plan;
+mod shelf;
+mod theme;
 
 use std::cell::RefCell;
 
@@ -27,13 +31,19 @@ use exports::mapsloth::mods::{
     commands::{self, Command},
     tools::{self, Change, Event, Key, Phase, Tool},
 };
+use furnish::{Furnished, Furnisher, Space, Thing, Use};
 use mapsloth::mods::{
-    canvas::{self, Button, Line, Look, Number, Shape, Slot, Widget},
+    canvas::{self, Button, Line, Look, Menu, Number, Shape, Slot, Widget},
     map_edit, map_read,
-    types::{Blocking, DoorKind, DoorState, NewDoor, NewFloor, NewWall, Point, Stops},
+    types::{
+        Blocking, Color, DoorKind, DoorState, NewDoor, NewFloor, NewLight, NewObject, NewWall,
+        Point, Stops,
+    },
 };
 use outline::Line as WallLine;
 use plan::{Dungeon, Passage, Plan, SMALLEST};
+use shelf::Shelf;
+use theme::{Purpose, Rgb, THEMES, Theme};
 
 struct DungeonRooms;
 
@@ -42,6 +52,8 @@ export!(DungeonRooms);
 /// What the tool remembers between events.
 struct State {
     settings: Settings,
+    /// What the library has for the theme, once looked up.
+    shelf: Option<Shelf>,
     floor: Option<String>,
     wall: Option<String>,
     /// Where the drag began.
@@ -55,20 +67,30 @@ struct State {
 
 /// As in the panel.
 struct Settings {
+    /// Which of [`THEMES`].
+    theme: usize,
     /// In percent, like `crumbled`.
     full: f64,
     crumbled: f64,
     secret: f64,
     ways_in: f64,
+    /// In percent.
+    furniture: f64,
 }
 
 impl Settings {
     const USUAL: Self = Self {
+        theme: 0,
         full: 50.0,
         crumbled: 20.0,
         secret: 1.0,
         ways_in: 1.0,
+        furniture: 50.0,
     };
+
+    fn theme(&self) -> &'static Theme {
+        &THEMES[self.theme]
+    }
 
     fn plan(&self, area: Area) -> Plan {
         Plan {
@@ -78,6 +100,7 @@ impl Settings {
             crumbled: self.crumbled / 100.0,
             secret_rooms: self.secret as usize,
             ways_in: self.ways_in as usize,
+            layout: self.theme().layout,
         }
     }
 }
@@ -86,6 +109,7 @@ thread_local! {
     static STATE: RefCell<State> = const {
         RefCell::new(State {
             settings: Settings::USUAL,
+            shelf: None,
             floor: None,
             wall: None,
             from: None,
@@ -155,7 +179,7 @@ impl commands::Guest for DungeonRooms {
         let dice = &mut Dice::new(map_read::walls().len() as u64);
         let dungeon = plan::build(&Settings::USUAL.plan(whole), dice).ok_or_else(too_small)?;
         let rooms = dungeon.rooms;
-        build(dungeon, whole, None, None)?;
+        build(dungeon, whole, None, None, &[])?;
         Ok(format!("Made {}", count_of(rooms)))
     }
 }
@@ -179,7 +203,8 @@ impl tools::Guest for DungeonRooms {
 
 fn handle(state: &mut State, event: Event) -> bool {
     match event {
-        Event::Start => {}
+        // The library may have changed.
+        Event::Start => state.shelf = None,
         Event::Stop => state.from = None,
         Event::Pointer(p) => match (p.phase, state.from) {
             (Phase::Press, _) => state.from = Some(p.snapped),
@@ -204,6 +229,11 @@ fn handle(state: &mut State, event: Event) -> bool {
         }
         Event::Key(_) => return false,
         Event::Panel((id, change)) => match (id.as_str(), change) {
+            ("theme", Change::Picked(n)) => {
+                state.settings.theme = (n as usize).min(THEMES.len() - 1);
+                state.shelf = None;
+            }
+            ("furniture", Change::Number(n)) => state.settings.furniture = n,
             ("full", Change::Number(n)) => state.settings.full = n,
             ("crumbled", Change::Number(n)) => state.settings.crumbled = n,
             ("secret", Change::Number(n)) => state.settings.secret = n.round(),
@@ -258,7 +288,26 @@ fn panel(state: &State) -> Vec<Widget> {
             enabled,
         })
     };
-    vec![
+    let themed = state.settings.theme > 0;
+    let mut panel = vec![
+        Widget::Caption("Theme".into()),
+        Widget::Menu(Menu {
+            id: "theme".into(),
+            options: THEMES.iter().map(|t| t.name.into()).collect(),
+            selected: state.settings.theme as u32,
+        }),
+    ];
+    if themed {
+        panel.push(number(
+            "furniture",
+            "Furniture (%)",
+            100.0,
+            state.settings.furniture,
+        ));
+        let hint = "Furniture and textures come from your library, found by their names.";
+        panel.push(Widget::Hint(hint.into()));
+    }
+    panel.extend([
         number("full", "How full (%)", 100.0, state.settings.full),
         number(
             "crumbled",
@@ -276,7 +325,8 @@ fn panel(state: &State) -> Vec<Widget> {
             "Build again replaces the last dungeon with another one, with the settings above."
                 .into(),
         ),
-    ]
+    ]);
+    panel
 }
 
 /// Builds a dungeon into `area` in place of what was `built` there before.
@@ -294,11 +344,36 @@ fn replace(state: &mut State, area: Area, mut built: Vec<String>) {
         let _ = map_edit::remove(id);
     }
     let rooms = count_of(dungeon.rooms);
-    match build(dungeon, area, state.floor.as_ref(), state.wall.as_ref()) {
+    let theme = state.settings.theme();
+    let themed = state.settings.theme > 0;
+    let shelf = themed.then(|| &*state.shelf.get_or_insert_with(|| Shelf::of(theme)));
+    let furnished = shelf.map_or(Vec::new(), |shelf| {
+        furnish_all(
+            &dungeon,
+            theme,
+            shelf,
+            state.settings.furniture / 100.0,
+            dice,
+        )
+    });
+    let floor = state
+        .floor
+        .as_ref()
+        .or(shelf.and_then(|s| s.floor.as_ref()));
+    let wall = state.wall.as_ref().or(shelf.and_then(|s| s.wall.as_ref()));
+    match build(dungeon, area, floor, wall, &furnished) {
         Ok(new) => {
-            canvas::say(&format!(
-                "Built {rooms}; Build again makes another dungeon here"
-            ));
+            let missing = match shelf {
+                Some(shelf) if state.settings.furniture > 0.0 => &shelf.missing[..],
+                _ => &[],
+            };
+            canvas::say(&match missing {
+                [] => format!("Built {rooms}; Build again makes another dungeon here"),
+                missing => format!(
+                    "Built {rooms}; your library has nothing for: {}",
+                    listed(missing)
+                ),
+            });
             // The old ones stay known: an undo brings them back.
             built.extend(new);
         }
@@ -325,6 +400,7 @@ fn build(
     area: Area,
     floor: Option<&String>,
     wall: Option<&String>,
+    furnished: &[Furnished],
 ) -> Result<Vec<String>, String> {
     let on_map = |(x, y): outline::Pt| Point {
         x: area.x + x,
@@ -358,7 +434,83 @@ fn build(
         }
         new.push(id);
     }
+    for thing in furnished.iter().flat_map(|f| &f.things) {
+        new.push(add_thing(thing, on_map(thing.at))?);
+    }
+    for (at, lamp) in furnished.iter().flat_map(|f| &f.lights) {
+        new.push(map_edit::add_light(NewLight {
+            at: on_map(*at),
+            bright: lamp.bright,
+            dim: lamp.dim,
+            color: opaque(lamp.color),
+        })?);
+    }
     Ok(new)
+}
+
+fn add_thing(thing: &Thing, at: Point) -> Result<String, String> {
+    map_edit::add_object(&NewObject {
+        asset: thing.item.asset.clone(),
+        at,
+        scale: thing.item.scale,
+        rotation: thing.rotation,
+        mirrored: false,
+        color: thing.item.colorable.then(|| opaque(thing.color)),
+        layer: None,
+    })
+}
+
+fn opaque((r, g, b): Rgb) -> Color {
+    Color { r, g, b, a: 255 }
+}
+
+/// The first few of `names`, and how many more there are.
+fn listed(names: &[&str]) -> String {
+    let few = names.len().min(6);
+    let more = match names.len() - few {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    format!("{}{more}", names[..few].join(", "))
+}
+
+/// Decides what each room is for and furnishes it.
+fn furnish_all(
+    dungeon: &Dungeon,
+    theme: &'static Theme,
+    shelf: &Shelf,
+    amount: f64,
+    dice: &mut Dice,
+) -> Vec<Furnished> {
+    let furnisher = Furnisher {
+        amount,
+        find: |piece: &theme::Piece| shelf.items(piece),
+        lamp: theme.lamp.as_ref().map(|lamp| (lamp, &shelf.lamps[..])),
+    };
+    // In turn, so that a small dungeon has one of each.
+    let mut next = dice.below(theme.rooms.len().max(1) as u32) as usize;
+    let mut purpose = |space: &Space| -> Purpose {
+        match space.use_as {
+            Use::Hall => theme.hall,
+            Use::Secret => theme.secret,
+            Use::Cell => theme.cell,
+            Use::Aisle => &[],
+            Use::Room => {
+                next += 1;
+                theme
+                    .rooms
+                    .get(next % theme.rooms.len().max(1))
+                    .copied()
+                    .unwrap_or_default()
+            }
+        }
+    };
+    let rooms = dungeon.spaces.iter();
+    let mut all: Vec<Furnished> = rooms
+        .map(|space| furnisher.furnish(space, purpose(space), dice))
+        .collect();
+    all.push(furnisher.hang_lamps(&dungeon.lamps, dice));
+    all
 }
 
 fn add_door(wall: &str, at: Point, passage: Passage) -> Result<(), String> {
@@ -369,6 +521,7 @@ fn add_door(wall: &str, at: Point, passage: Passage) -> Result<(), String> {
         Passage::LockedDoor => (DoorKind::Door, DoorState::Locked),
         Passage::BrokenDoor => (DoorKind::Door, DoorState::Broken),
         Passage::Portcullis => (DoorKind::Portcullis, DoorState::Closed),
+        Passage::LockedPortcullis => (DoorKind::Portcullis, DoorState::Locked),
         Passage::SecretDoor => (DoorKind::Secret, DoorState::Closed),
     };
     let door = map_edit::add_door(&NewDoor {
