@@ -207,6 +207,32 @@ pub fn locate(line: &[Point], p: Point) -> Option<(f64, f64, f64)> {
     best
 }
 
+/// Places along the line through `points`, at most `spacing` apart,
+/// starting at the first; `None` if that would be more than `most`.
+pub fn steps_along(points: &[Point], spacing: f64, most: usize) -> Option<Vec<Point>> {
+    let mut steps = Vec::with_capacity(points.len());
+    let mut total = 1.0;
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let n = ((b.x - a.x).hypot(b.y - a.y) / spacing).ceil().max(1.0);
+        total += n;
+        // `max` turned NaN into 1; an infinite length is caught here.
+        if total > most as f64 {
+            return None;
+        }
+        steps.push(n as usize);
+    }
+    let mut out: Vec<Point> = points.first().copied().into_iter().collect();
+    for (pair, steps) in points.windows(2).zip(steps) {
+        let (a, b) = (pair[0], pair[1]);
+        out.extend((1..=steps).map(|i| {
+            let t = i as f64 / steps as f64;
+            Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+        }));
+    }
+    Some(out)
+}
+
 /// How far (grid units) the control points of a freehand stroke may let
 /// the path stray from where the pointer went.
 pub const STROKE_TOLERANCE: f64 = 0.15;
