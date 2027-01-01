@@ -5,6 +5,7 @@ use std::{
     collections::HashSet,
     fs,
     io::{Read, Write},
+    mem,
     path::{Path, PathBuf},
     slice,
     sync::{
@@ -25,13 +26,17 @@ use mapsloth_application::{
     progress::Progress,
     selection::Selection,
     snap::{SnapMode, SnapSettings},
+    terrain::weights_at,
     testing::EmptyAssetLibrary,
 };
 use mapsloth_domain::{
     door::{Door, DoorKind},
+    fluid::FluidKind,
     geometry::Point,
     note::Note,
+    portal::Target,
     scene::{ContentHash, Scene},
+    terrain::Surface,
 };
 use mapsloth_mods::WasmModRuntime;
 use mapsloth_plugin_api::{
@@ -655,24 +660,110 @@ fn an_export_writes_only_the_files_it_announced() {
     assert!(!out.exists(), "nothing is written then");
 }
 
-/// The built mod `name` with another `mod.json`.
-fn with_manifest(folder: &Path, name: &str, change: impl Fn(String) -> String) -> PathBuf {
+/// The built mod `name` with `change` made to its file `entry`.
+fn changed(
+    folder: &Path,
+    name: &str,
+    entry: &str,
+    change: impl FnOnce(Vec<u8>) -> Vec<u8>,
+) -> PathBuf {
     let mut zip = ZipArchive::new(fs::File::open(built(name)).unwrap()).unwrap();
     let mut read = |name: &str| {
         let mut bytes = Vec::new();
         zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
         bytes
     };
-    let manifest = change(String::from_utf8(read("mod.json")).unwrap());
-    let code = read("mod.wasm");
+    let mut files = ["mod.json", "mod.wasm"].map(|name| (name, read(name)));
+    let file = files.iter_mut().find(|f| f.0 == entry).unwrap();
+    file.1 = change(mem::take(&mut file.1));
     let path = folder.join("changed.slothmod");
     let mut out = ZipWriter::new(fs::File::create(&path).unwrap());
-    for (name, bytes) in [("mod.json", manifest.as_bytes()), ("mod.wasm", &code)] {
+    for (name, bytes) in files {
         out.start_file(name, SimpleFileOptions::default()).unwrap();
-        out.write_all(bytes).unwrap();
+        out.write_all(&bytes).unwrap();
     }
     out.finish().unwrap();
     path
+}
+
+/// The built mod `name` with another `mod.json`.
+fn with_manifest(folder: &Path, name: &str, change: impl FnOnce(String) -> String) -> PathBuf {
+    changed(folder, name, "mod.json", |bytes| {
+        change(String::from_utf8(bytes).unwrap()).into_bytes()
+    })
+}
+
+/// `bytes` with each `from` replaced by `to`, which is as long.
+fn replaced(mut bytes: Vec<u8>, from: &str, to: &str) -> Vec<u8> {
+    assert_eq!(from.len(), to.len());
+    let found: Vec<usize> = (0..bytes.len() - from.len())
+        .filter(|i| bytes[*i..].starts_with(from.as_bytes()))
+        .collect();
+    assert!(!found.is_empty(), "{from} isn't in there");
+    for at in found {
+        bytes[at..at + to.len()].copy_from_slice(to.as_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn a_mod_makes_water_ground_and_a_portal_in_one_step_to_undo() {
+    for (_folder, runtime) in both() {
+        let mut parts = start(&runtime, "landscape");
+        let mut h = Harness::new(24.0);
+        let before = h.scene().clone();
+        h.run(parts.commands[0].as_mut()).unwrap();
+        let scene = h.scene();
+        let middle = Point::new(12.0, 12.0);
+        let [pond] = &scene.fluids[..] else {
+            panic!("{} ponds", scene.fluids.len());
+        };
+        assert_eq!((&pond.kind, pond.layer), (&FluidKind::Water, None));
+        assert!(!pond.contains(middle), "the island is dry");
+        assert!(pond.contains(Point::new(17.0, 12.0)));
+        let ground = scene.surface(Surface::Ground).unwrap();
+        let cover = |x, y| weights_at(ground, Point::new(x, y));
+        assert_eq!(cover(1.0, 1.0), [1.0, 0.0], "grass alone");
+        assert!(cover(1.0, 12.0)[1] > 0.5, "the trail");
+        let [ferry] = &scene.portals[..] else {
+            panic!("{} portals", scene.portals.len());
+        };
+        assert_eq!(ferry.levels, [scene.level.id]);
+        assert!(matches!(&ferry.target, Target::Here(a)
+            if a.level.is_none() && a.rect.contains(middle)));
+        h.editor.undo().unwrap();
+        assert_eq!(*h.scene(), before);
+    }
+}
+
+#[test]
+fn a_mod_made_for_an_older_interface_runs() {
+    let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/round-room-1.0.slothmod");
+    for (_folder, runtime) in both() {
+        let info = runtime.install(&old).unwrap();
+        let mut parts = runtime.start(&info.id, &info.capabilities).unwrap();
+        let mut h = Harness::new(20.0);
+        let tool = parts.tools[0].as_mut();
+        h.with(|cx| tool.activate(cx));
+        h.pointer(tool, PointerPhase::Press, 10.0, 10.0);
+        h.pointer(tool, PointerPhase::Drag, 13.0, 10.0);
+        h.pointer(tool, PointerPhase::Release, 13.0, 10.0);
+        assert_eq!(h.scene().walls.len(), 1);
+    }
+}
+
+#[test]
+fn a_mod_made_for_a_newer_interface_runs_if_it_can_and_else_says_so() {
+    let [(folder, runtime), _] = both();
+    let newer = |code| replaced(code, "@1.1.0", "@1.9.0");
+    let path = changed(folder.path(), "landscape", "mod.wasm", newer);
+    let info = runtime.install(&path).unwrap();
+    runtime.start(&info.id, &info.capabilities).unwrap();
+    let path = changed(folder.path(), "landscape", "mod.wasm", |code| {
+        replaced(newer(code), "add-liquid", "add-clouds")
+    });
+    let why = runtime.install(&path).unwrap_err().to_string();
+    assert!(why.contains("newer version of MapSloth"), "{why}");
 }
 
 #[test]

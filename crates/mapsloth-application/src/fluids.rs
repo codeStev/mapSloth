@@ -363,6 +363,20 @@ pub fn paint(
     editor.execute(&SetFluidsCommand { fluids })
 }
 
+/// Adds `fluid` as it is, above the others. One undo step.
+pub fn add(editor: &mut SceneEditor, fluid: Fluid) -> Result<(), CommandError> {
+    let mut fluids = editor.scene().fluids.clone();
+    fluids.push(fluid);
+    editor.execute(&SetFluidsCommand { fluids })
+}
+
+/// Removes the area `id`, if it is there. One undo step.
+pub fn remove(editor: &mut SceneEditor, id: FluidId) -> Result<(), CommandError> {
+    let mut fluids = editor.scene().fluids.clone();
+    fluids.retain(|f| f.id != id);
+    editor.execute(&SetFluidsCommand { fluids })
+}
+
 /// An eraser for every liquid on a layer: the field of each kind there
 /// is, kept for a whole stroke.
 #[derive(Debug, Clone, PartialEq)]

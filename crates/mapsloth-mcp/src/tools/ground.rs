@@ -283,7 +283,10 @@ impl MapSlothMcp {
             if p.points.is_empty() {
                 return fail("give at least one point");
             }
-            let radius = p.radius.unwrap_or(2.0).clamp(0.25, 16.0);
+            let radius = p
+                .radius
+                .unwrap_or(2.0)
+                .clamp(limits::BRUSH_RADIUS.0, limits::BRUSH_RADIUS.1);
             let dabs = match stroke(&points_of(&p.points), radius * 0.1) {
                 Ok(dabs) => dabs,
                 Err(e) => return fail(e),
@@ -417,7 +420,10 @@ impl MapSlothMcp {
             if p.points.is_empty() {
                 return fail("give at least one point");
             }
-            let radius = p.radius.unwrap_or(2.0).clamp(0.25, 16.0);
+            let radius = p
+                .radius
+                .unwrap_or(2.0)
+                .clamp(limits::BRUSH_RADIUS.0, limits::BRUSH_RADIUS.1);
             let spacing = (radius * 0.25).max(0.1);
             let dabs = match stroke(&points_of(&p.points), spacing) {
                 Ok(dabs) => dabs,

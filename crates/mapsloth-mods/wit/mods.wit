@@ -10,8 +10,10 @@
 /// degrees clockwise. Calls that take a while are stopped: a second for a
 /// tool's events, half a minute for everything else.
 ///
-/// Version 1 only grows: what is here keeps its meaning.
-package mapsloth:mods@1.0.0;
+/// Version 1 only grows: what is here keeps its meaning. What came after
+/// 1.0 names its version; a mod that uses it needs a MapSloth that has it.
+/// 1.1 (ADR-0140): liquids, painted ground and portals.
+package mapsloth:mods@1.1.0;
 
 interface types {
   /// A place on the map, or a size.
@@ -110,6 +112,104 @@ interface types {
   record new-note { at: point, title: string, text: string }
   record note { id: id, note: new-note }
 
+  /// What a liquid is; `other` has a name of its own and looks like water.
+  @since(version = 1.1.0)
+  variant liquid-kind { water, lava, swamp, acid, other(string) }
+
+  @since(version = 1.1.0)
+  record new-liquid {
+    kind: liquid-kind,
+    /// Its shore, three or more points. Liquids of one kind that touch
+    /// flow together.
+    outline: list<point>,
+    /// Islands in it, three or more points each.
+    islands: list<list<point>>,
+    /// In the map's unit, e.g. feet; none: as deep as the Liquid tool's.
+    depth: option<f64>,
+    /// The layer it lies on, above its floors and under its objects; none:
+    /// on the ground.
+    layer: option<id>,
+  }
+  @since(version = 1.1.0)
+  record liquid { id: id, liquid: new-liquid }
+
+  /// What the ground is painted with.
+  @since(version = 1.1.0)
+  variant paint { texture(asset), color(color) }
+
+  /// A stroke of a round brush over the ground.
+  @since(version = 1.1.0)
+  record ground-stroke {
+    /// One point for a dab, more for a line.
+    points: list<point>,
+    /// The brush's radius, 0.25 to 16 cells.
+    radius: f64,
+    /// 0 (a hard edge) to 1 (fades out from the middle).
+    softness: f64,
+    /// How much it covers, 0 to 1.
+    cover: f64,
+    /// None: takes paint away.
+    paint: option<paint>,
+  }
+
+  /// An area of the ground.
+  @since(version = 1.1.0)
+  record ground-area {
+    /// Its outline, three or more points.
+    outline: list<point>,
+    /// How wide its edge fades, 0 to 16 cells.
+    edge: f64,
+    /// How much it covers, 0 to 1.
+    cover: f64,
+    /// None: takes paint away.
+    paint: option<paint>,
+  }
+
+  /// A paint of the ground somewhere, and how much it covers there, 0 to 1.
+  @since(version = 1.1.0)
+  record painted { paint: paint, cover: f64 }
+
+  /// The area a portal starts or ends at.
+  @since(version = 1.1.0)
+  record portal-area {
+    /// Its top left corner.
+    at: point,
+    /// Width and height.
+    size: point,
+    /// The level it is on. When adding, none is the map's current level;
+    /// when reading, none is every level.
+    level: option<id>,
+    /// An image that fills it, e.g. stairs.
+    image: option<asset>,
+    /// Where a token looks that arrives here; turns the image too.
+    facing: f64,
+  }
+
+  @since(version = 1.1.0)
+  variant portal-target {
+    /// Not linked yet.
+    nowhere,
+    /// Another area of this map.
+    area(portal-area),
+    /// An area of another map: its name. Only the user can link to one.
+    other-map(string),
+  }
+
+  /// What sets a portal off: stepping on it, using it, or only the GM.
+  @since(version = 1.1.0)
+  enum portal-trigger { enter, %use, gm }
+
+  @since(version = 1.1.0)
+  record new-portal {
+    name: string,
+    start: portal-area,
+    target: portal-target,
+    both-ways: bool,
+    trigger: portal-trigger,
+  }
+  @since(version = 1.1.0)
+  record portal { id: id, portal: new-portal }
+
   record layer { id: id, name: string, visible: bool, locked: bool }
   record level { id: id, name: string }
 
@@ -134,6 +234,8 @@ interface log {
 /// doors, lights and notes that are on several levels are in each.
 interface map-read {
   use types.{point, wall, door, light, object, floor, path, note, layer, level, map-info, id};
+  @since(version = 1.1.0)
+  use types.{liquid, painted, portal};
 
   info: func() -> map-info;
   /// Bottom to top.
@@ -151,6 +253,14 @@ interface map-read {
   floors: func() -> list<floor>;
   paths: func() -> list<path>;
   notes: func() -> list<note>;
+  @since(version = 1.1.0)
+  liquids: func() -> list<liquid>;
+  /// What the ground is painted with at a place.
+  @since(version = 1.1.0)
+  ground-at: func(at: point) -> list<painted>;
+  /// Those that start on the level, and those that lead to it.
+  @since(version = 1.1.0)
+  portals: func() -> list<portal>;
   /// The selected elements.
   selection: func() -> list<id>;
 }
@@ -160,6 +270,8 @@ interface map-read {
 /// stopped changes nothing.
 interface map-edit {
   use types.{point, new-wall, new-door, new-light, new-object, new-floor, new-path, new-note, door-state, id};
+  @since(version = 1.1.0)
+  use types.{new-liquid, ground-stroke, ground-area, new-portal};
 
   add-wall: func(wall: new-wall) -> result<id, string>;
   add-door: func(door: new-door) -> result<id, string>;
@@ -171,6 +283,15 @@ interface map-edit {
   add-floor: func(floor: new-floor) -> result<id, string>;
   add-path: func(path: new-path) -> result<id, string>;
   add-note: func(note: new-note) -> result<id, string>;
+  @since(version = 1.1.0)
+  add-liquid: func(liquid: new-liquid) -> result<id, string>;
+  /// Paints the ground. Up to 32 paints fit on a level.
+  @since(version = 1.1.0)
+  paint-ground: func(stroke: ground-stroke) -> result<_, string>;
+  @since(version = 1.1.0)
+  cover-ground: func(area: ground-area) -> result<_, string>;
+  @since(version = 1.1.0)
+  add-portal: func(portal: new-portal) -> result<id, string>;
   /// Any element; a wall goes with its doors.
   remove: func(element: id) -> result<_, string>;
   /// The map's size in cells.

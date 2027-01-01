@@ -24,8 +24,8 @@ A `.slothmod` is a zip with two files:
 
 | Capability | Lets the mod use |
 |---|---|
-| `read-map` | `map-read`: walls, doors, lights, objects, floors, paths, notes, levels, the selection |
-| `edit-map` | `map-edit`: adding, changing and removing them |
+| `read-map` | `map-read`: walls, doors, lights, objects, floors, paths, notes, liquids, portals, the ground's paint, levels, the selection |
+| `edit-map` | `map-edit`: adding, changing and removing them, painting the ground |
 | `read-assets` | `assets`: searching the user's asset library |
 
 `canvas` (what a tool draws, its settings, the status line) and `log` need none. Ask only for what you need: the user sees the list before installing. Nothing else can be imported, so there are no files, no network, no clock and no random numbers.
@@ -38,11 +38,14 @@ A `.slothmod` is a zip with two files:
 
 Positions and lengths are in grid cells, y pointing down.
 
+## Versions of the interface
+This is version 1.1. It brought liquids (`add-liquid`), painted ground (`paint-ground` for strokes, `cover-ground` for areas) and portals (`add-portal`); in the WIT file they are marked `@since(version = 1.1.0)`. Nothing was taken away: a mod built for 1.0 runs, and a mod built against 1.1 that uses none of this runs on a MapSloth with 1.0. Otherwise it is refused when installing. `"api": 1` stays the same for all of them.
+
 ## Limits
 A tool has 1 second for each event; a command, import or export has 30 seconds. A mod may use 256 MB. A mod that takes more, or crashes, is stopped and its changes are taken back; the next call starts it afresh. What it logged shows under *Log* in the mod manager.
 
 ## In Rust
-Look at the examples in [`mods/`](../mods): `round-room` (a tool), `cave` (a tool with more settings, which replaces what it made), `dungeon-rooms` (a tool and a command, with doors, lights and furniture looked up in the asset library), `text-map` (an importer and exporter). `misbehaving` is for MapSloth's own tests, `dice` is a library for random numbers that others use.
+Look at the examples in [`mods/`](../mods): `round-room` (a tool), `cave` (a tool with more settings, which replaces what it made), `dungeon-rooms` (a tool and a command, with doors, lights and furniture looked up in the asset library), `landscape` (a command that makes a pond, paints its shore and adds a portal), `text-map` (an importer and exporter). `misbehaving` is for MapSloth's own tests, `dice` is a library for random numbers that others use.
 
 ```sh
 rustup target add wasm32-unknown-unknown

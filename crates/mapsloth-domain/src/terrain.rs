@@ -74,12 +74,18 @@ impl Terrain {
         Self::with_slots(size, 1)
     }
 
+    /// Samples along x and y of new terrain for a map of `size` cells,
+    /// [`SAMPLES_PER_CELL`] per cell.
+    pub fn samples_for(size: Point) -> (u32, u32) {
+        let along = |cells: f64| (cells.max(0.0) * SAMPLES_PER_CELL as f64).ceil() as u32 + 1;
+        (along(size.x), along(size.y))
+    }
+
     /// Terrain with `slots` empty slots (1 to [`MAX_SLOTS`]) for a map of
     /// `size` cells, all weight on the first.
     pub fn with_slots(size: Point, slots: usize) -> Self {
         let slots = slots.clamp(1, MAX_SLOTS);
-        let width = (size.x.max(0.0) * SAMPLES_PER_CELL as f64).ceil() as u32 + 1;
-        let height = (size.y.max(0.0) * SAMPLES_PER_CELL as f64).ceil() as u32 + 1;
+        let (width, height) = Self::samples_for(size);
         Self {
             slots: vec![None; slots],
             scales: vec![1.0; slots],

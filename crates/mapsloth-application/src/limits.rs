@@ -26,6 +26,10 @@ pub const MAX_DOOR_WIDTH: f64 = 40.0;
 pub const OBJECT_SCALE: (f64, f64) = (0.01, 100.0);
 /// Smallest and largest texture scale of floors.
 pub const TEXTURE_SCALE: (f64, f64) = (0.01, 100.0);
+/// Smallest and largest radius of a brush for the ground, in cells.
+pub const BRUSH_RADIUS: (f64, f64) = (0.25, 16.0);
+/// Deepest liquid, in the map's unit.
+pub const MAX_DEPTH: f64 = 100_000.0;
 /// Most points one stroke or outline may have.
 pub const MAX_POINTS: usize = 10_000;
 

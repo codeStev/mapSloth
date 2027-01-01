@@ -2,7 +2,7 @@
 # by `cargo xtask mods`. MIT, like the interface they use.
 [workspace]
 resolver = "3"
-members = ["cave", "dice", "dungeon-rooms", "misbehaving", "round-room", "text-map"]
+members = ["cave", "dice", "dungeon-rooms", "landscape", "misbehaving", "round-room", "text-map"]
 
 [workspace.package]
 version = "1.0.0"

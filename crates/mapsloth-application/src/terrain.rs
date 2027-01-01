@@ -59,12 +59,17 @@ const MIN_EDGE_SAMPLES: f64 = 1.5;
 /// middle, for a radius of `r` samples: full inside the hard part, then a
 /// smooth fade to 0 at the rim.
 fn falloff(brush: &Brush, d: f64, r: f64) -> f64 {
+    fade(d, r, brush.hardness) * brush.strength.clamp(0.0, 1.0)
+}
+
+/// [`falloff`] of a brush of `hardness` at full strength.
+pub(crate) fn fade(d: f64, r: f64, hardness: f64) -> f64 {
     if d >= 1.0 {
         return 0.0;
     }
-    let soft = (1.0 - brush.hardness.clamp(0.0, 1.0)).max(MIN_EDGE_SAMPLES / r.max(1.0));
+    let soft = (1.0 - hardness.clamp(0.0, 1.0)).max(MIN_EDGE_SAMPLES / r.max(1.0));
     let t = ((1.0 - d) / soft).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t) * brush.strength.clamp(0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// The samples of `terrain` a dab of `brush` may touch (`x0..=x1`,
@@ -493,7 +498,7 @@ pub fn dab(terrain: &Terrain, surface: Surface, brush: Brush) -> Option<WeightPa
 /// in `spare` (see [`Brush::spare`]): their share goes to the spared slots
 /// in proportion to their weights; where none has any, to the base (slot 0)
 /// if `base_fills` and it is spared; else it's gone (transparent).
-fn erase(w: &mut [u8], f: f64, spare: u32, base_fills: bool) {
+pub(crate) fn erase(w: &mut [u8], f: f64, spare: u32, base_fills: bool) {
     let spared = |i: usize| i < 32 && spare & (1 << i) != 0;
     let mut freed = 0.0;
     for (i, v) in w.iter_mut().enumerate() {
@@ -527,7 +532,7 @@ fn erase(w: &mut [u8], f: f64, spare: u32, base_fills: bool) {
 /// `1 - f` of itself and the slot gains `f` of full cover, so the sum (the
 /// cover, ADR-0045) moves by `f` towards 255 too: full stays full, a
 /// transparent sample (paint sheets start so) gets just `f` of cover.
-fn blend(w: &mut [u8], slot: usize, f: f64) {
+pub(crate) fn blend(w: &mut [u8], slot: usize, f: f64) {
     let before: f64 = w.iter().map(|v| f64::from(*v)).sum();
     let target = (before * (1.0 - f) + 255.0 * f).round().clamp(0.0, 255.0) as i32;
     let mut sum = 0i32;

@@ -151,3 +151,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0137](0137-background-work-as-activities.md) | Background work is shown as activities | Proposed |
 | [0138](0138-background-work-outlives-leaving-the-app.md) | Background work outlives leaving the app | Proposed |
 | [0139](0139-working-with-the-fingers-alone.md) | Working with the fingers alone | Proposed |
+| [0140](0140-liquids-ground-and-portals-for-mods.md) | Liquids, painted ground and portals for mods | Proposed |

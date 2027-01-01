@@ -341,28 +341,8 @@ const MAX_DABS: usize = 200_000;
 /// Dabs along `points`, at most `spacing` apart, starting at the first;
 /// an error if that would be more than [`MAX_DABS`].
 fn stroke(points: &[Point], spacing: f64) -> Result<Vec<Point>, String> {
-    let too_long = || format!("the stroke is too long (at most {MAX_DABS} dabs); split it");
-    let mut steps = Vec::with_capacity(points.len());
-    let mut total = 1.0;
-    for pair in points.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
-        let n = ((b.x - a.x).hypot(b.y - a.y) / spacing).ceil().max(1.0);
-        total += n;
-        // `max` turned NaN into 1; an infinite length is caught here.
-        if total > MAX_DABS as f64 {
-            return Err(too_long());
-        }
-        steps.push(n as usize);
-    }
-    let mut out: Vec<Point> = points.first().copied().into_iter().collect();
-    for (pair, steps) in points.windows(2).zip(steps) {
-        let (a, b) = (pair[0], pair[1]);
-        out.extend((1..=steps).map(|i| {
-            let t = i as f64 / steps as f64;
-            Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
-        }));
-    }
-    Ok(out)
+    paths::steps_along(points, spacing, MAX_DABS)
+        .ok_or_else(|| format!("the stroke is too long (at most {MAX_DABS} dabs); split it"))
 }
 
 fn level_name(scene: &Scene, id: LevelId) -> Option<String> {
