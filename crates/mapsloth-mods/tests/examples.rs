@@ -30,6 +30,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     door::{Door, DoorKind},
     geometry::Point,
+    note::Note,
     scene::{ContentHash, Scene},
 };
 use mapsloth_mods::WasmModRuntime;
@@ -505,6 +506,41 @@ fn a_prison_has_cells_and_no_furniture_but_what_its_name_says() {
         let bedrock = furniture_hash(2);
         assert!(objects().all(|o| o.asset != bedrock), "bedrock is no bed");
         assert!(objects().count() > 20);
+    }
+}
+
+#[test]
+fn notes_tell_the_gm_what_each_room_is_for() {
+    for (_folder, runtime) in both() {
+        let mut parts = start(&runtime, "dungeon-rooms");
+        let tool = parts.tools[0].as_mut();
+        let mut h = themed(tool, 2, 44.0);
+        let notes = h.scene().notes.clone();
+        let titled = |title: &str| notes.iter().filter(|n| n.title == title).count();
+        assert_eq!(titled("Guard room"), 1);
+        assert_eq!(titled("Smuggler's store"), 1, "the secret room");
+        assert!(titled("Cell block") > 0);
+        let rooms = h.status.split(' ').nth(1).unwrap();
+        assert_eq!(notes.len().to_string(), rooms, "one per room");
+        assert!(notes.iter().all(|n| !n.gm_notes.is_empty()));
+        assert!(notes.iter().all(|n| n.read_aloud.is_empty()));
+        // Numbered as one reads.
+        let row = |i: usize| (notes[i].position.y / 8.0).floor();
+        assert!((1..notes.len()).all(|i| row(i - 1) <= row(i)));
+        let keys: Vec<String> = (1..=notes.len()).map(|n| n.to_string()).collect();
+        assert!(notes.iter().map(|n| &n.key).eq(&keys));
+
+        let again = PanelEvent::Button { id: "again".into() };
+        h.with(|cx| tool.panel_event(cx, &again));
+        let ids = |notes: &[Note]| notes.iter().map(|n| n.id).collect::<HashSet<_>>();
+        assert!(ids(&h.scene().notes).is_disjoint(&ids(&notes)));
+        assert_eq!(h.scene().notes[0].key, "1", "the old ones are gone");
+
+        let id = "notes".into();
+        h.with(|cx| tool.panel_event(cx, &PanelEvent::Menu { id, index: 1 }));
+        h.with(|cx| tool.panel_event(cx, &again));
+        assert!(h.scene().notes.is_empty());
+        assert!(!h.scene().walls.is_empty());
     }
 }
 

@@ -12,15 +12,30 @@ pub struct Theme {
     pub hall: Purpose,
     pub rooms: &'static [Purpose],
     pub secret: Purpose,
-    /// Of the cells in a cell block.
+    /// Of a cell block as a whole, and of each cell in it.
+    pub cells: Purpose,
     pub cell: Purpose,
 }
 
 /// Words to look for, the best first; the first with results counts.
 pub type Words = &'static [&'static str];
 
-/// What a room is for: the furniture in it.
-pub type Purpose = &'static [Piece];
+/// What a room is for.
+pub struct Purpose {
+    /// The title of its note.
+    pub name: &'static str,
+    /// What the GM's note may say, to start from.
+    pub notes: &'static [&'static str],
+    /// The furniture in it.
+    pub pieces: &'static [Piece],
+}
+
+/// Left as it is.
+pub const NOTHING: Purpose = Purpose {
+    name: "",
+    notes: &[],
+    pieces: &[],
+};
 
 #[derive(Clone, Copy)]
 pub struct Layout {
@@ -99,7 +114,7 @@ const fn piece(words: Words, place: Place, largest: f64, color: Rgb) -> Piece {
     }
 }
 
-const TREASURE: Purpose = &[
+const TREASURE: &[Piece] = &[
     piece(&["chest", "coffer"], Middle, 1.5, WOOD),
     piece(&["coins", "coin", "gold"], Around(2), 1.0, (214, 170, 60)),
 ];
@@ -124,10 +139,11 @@ const PLAIN: Theme = Theme {
     floor: &[],
     wall: &[],
     lamp: None,
-    hall: &[],
+    hall: NOTHING,
     rooms: &[],
-    secret: &[],
-    cell: &[],
+    secret: NOTHING,
+    cells: NOTHING,
+    cell: NOTHING,
 };
 
 const CRYPT: Theme = Theme {
@@ -155,28 +171,66 @@ const CRYPT: Theme = Theme {
         bright: 1.5,
         dim: 4.0,
     }),
-    hall: &[
-        piece(&["sarcophagus", "tomb", "coffin"], Middle, 3.0, STONE),
-        piece(&["statue", "pillar", "column"], Corners, 1.5, STONE),
-        piece(&["urn", "vase"], Wall(4), 1.0, STONE),
-    ],
+    hall: Purpose {
+        name: "Tomb of the founder",
+        notes: &[
+            "The one this crypt was built for lies here. Who still keeps watch, and what happens if the lid is moved?",
+            "Everyone buried here was laid out around this place. The name on the tomb has been scratched out.",
+        ],
+        pieces: &[
+            piece(&["sarcophagus", "tomb", "coffin"], Middle, 3.0, STONE),
+            piece(&["statue", "pillar", "column"], Corners, 1.5, STONE),
+            piece(&["urn", "vase"], Wall(4), 1.0, STONE),
+        ],
+    },
     rooms: &[
-        &[
-            piece(&["sarcophagus", "coffin", "tomb"], Rows, 2.0, STONE),
-            piece(&["cobweb", "web"], Around(1), 1.0, BONE),
-        ],
-        &[
-            piece(&["bones", "bone", "skeleton"], Wall(4), 1.0, BONE),
-            piece(&["skull"], Around(3), 0.6, BONE),
-            piece(&["urn", "vase"], Wall(3), 1.0, STONE),
-        ],
-        &[
-            piece(&["altar", "shrine"], Wall(1), 2.5, STONE),
-            piece(&["statue", "pillar", "column"], Corners, 1.0, STONE),
-        ],
+        Purpose {
+            name: "Burial chamber",
+            notes: &[
+                "A family rests here. One of the graves was opened not long ago, from the inside.",
+                "The dead lie undisturbed. Whoever takes something from them is followed.",
+                "The names on the graves are all the same.",
+            ],
+            pieces: &[
+                piece(&["sarcophagus", "coffin", "tomb"], Rows, 2.0, STONE),
+                piece(&["cobweb", "web"], Around(1), 1.0, BONE),
+            ],
+        },
+        Purpose {
+            name: "Ossuary",
+            notes: &[
+                "Bones from older graves, stacked with care. Something rummages in them when nobody looks.",
+                "The bones are sorted by kind, not by person. Some of them are fresh.",
+                "Whoever speaks aloud in here hears an answer.",
+            ],
+            pieces: &[
+                piece(&["bones", "bone", "skeleton"], Wall(4), 1.0, BONE),
+                piece(&["skull"], Around(3), 0.6, BONE),
+                piece(&["urn", "vase"], Wall(3), 1.0, STONE),
+            ],
+        },
+        Purpose {
+            name: "Chapel of rest",
+            notes: &[
+                "The dead were blessed here before the burial. The blessing still holds, as long as nobody sheds blood.",
+                "Someone still leaves offerings. The last ones are a day old.",
+                "A prayer said here is heard, though not by the one it was meant for.",
+            ],
+            pieces: &[
+                piece(&["altar", "shrine"], Wall(1), 2.5, STONE),
+                piece(&["statue", "pillar", "column"], Corners, 1.0, STONE),
+            ],
+        },
     ],
-    secret: TREASURE,
-    cell: &[],
+    secret: Purpose {
+        name: "Hidden grave",
+        notes: &[
+            "Behind a secret door. Someone was buried here who was not to be found, along with what was theirs.",
+        ],
+        pieces: TREASURE,
+    },
+    cells: NOTHING,
+    cell: NOTHING,
 };
 
 const PRISON: Theme = Theme {
@@ -204,33 +258,84 @@ const PRISON: Theme = Theme {
         bright: 2.0,
         dim: 5.0,
     }),
-    hall: &[
-        piece(&["table"], Middle, 3.0, WOOD),
-        piece(&["weapon rack", "armor stand"], Wall(2), 2.0, WOOD),
-        piece(&["barrel"], Wall(2), 1.0, WOOD),
-        piece(&["bench"], Wall(2), 2.0, WOOD),
-    ],
+    hall: Purpose {
+        name: "Guard room",
+        notes: &[
+            "The guards on duty wait here, and whoever wants to get to the cells has to pass them. They change at dusk and at dawn.",
+            "The keys are kept here, and the list of the prisoners. One name on it has been crossed out.",
+        ],
+        pieces: &[
+            piece(&["table"], Middle, 3.0, WOOD),
+            piece(&["weapon rack", "armor stand"], Wall(2), 2.0, WOOD),
+            piece(&["barrel"], Wall(2), 1.0, WOOD),
+            piece(&["bench"], Wall(2), 2.0, WOOD),
+        ],
+    },
     rooms: &[
-        &[
-            piece(&["table"], Middle, 2.0, WOOD),
-            piece(&["weapon rack", "shelf"], Wall(1), 2.0, WOOD),
-            piece(&["bed", "cot"], Wall(2), 2.0, CLOTH),
-        ],
-        &[
-            piece(&["torture", "cage", "iron maiden"], Middle, 2.0, IRON),
-            piece(&["shackles", "chains", "chain"], Wall(2), 1.0, IRON),
-        ],
-        &[
-            piece(&["crate"], Wall(4), 1.5, WOOD),
-            piece(&["barrel"], Wall(3), 1.0, WOOD),
-            piece(&["sack"], Around(2), 1.0, CLOTH),
-        ],
+        Purpose {
+            name: "Warders' quarters",
+            notes: &[
+                "Off duty, they play cards and talk. One of them can be bribed.",
+                "The warders sleep here in turns; a noise wakes them.",
+                "One of the warders has not come back from the last round.",
+            ],
+            pieces: &[
+                piece(&["table"], Middle, 2.0, WOOD),
+                piece(&["weapon rack", "shelf"], Wall(1), 2.0, WOOD),
+                piece(&["bed", "cot"], Wall(2), 2.0, CLOTH),
+            ],
+        },
+        Purpose {
+            name: "Interrogation room",
+            notes: &[
+                "Confessions are made here. Not all of them are true.",
+                "Nobody has used this room for weeks, and nobody cares to say why.",
+                "Someone was left here and can hardly speak. They know the way out.",
+            ],
+            pieces: &[
+                piece(&["torture", "cage", "iron maiden"], Middle, 2.0, IRON),
+                piece(&["shackles", "chains", "chain"], Wall(2), 1.0, IRON),
+            ],
+        },
+        Purpose {
+            name: "Storeroom",
+            notes: &[
+                "What was taken from the prisoners is kept here, with their names on it.",
+                "Food and blankets, and far too little of both.",
+                "Something has been smuggled in with the last delivery.",
+            ],
+            pieces: &[
+                piece(&["crate"], Wall(4), 1.5, WOOD),
+                piece(&["barrel"], Wall(3), 1.0, WOOD),
+                piece(&["sack"], Around(2), 1.0, CLOTH),
+            ],
+        },
     ],
-    secret: TREASURE,
-    cell: &[
-        piece(&["cot", "bedroll", "straw", "bed"], Wall(1), 1.5, CLOTH),
-        piece(&["bucket", "shackles", "bones"], Around(1), 0.6, IRON),
-    ],
+    secret: Purpose {
+        name: "Smuggler's store",
+        notes: &[
+            "Behind a secret door. One of the warders hides here what was taken from the prisoners.",
+        ],
+        pieces: TREASURE,
+    },
+    cells: Purpose {
+        name: "Cell block",
+        notes: &[
+            "Who sits here, and for what? One of them was locked up by mistake, and one of them only says so.",
+            "It has gone quiet here since the last one was brought in.",
+            "The prisoners know more about the building than the warders do.",
+            "One of the cells is empty, and nobody noticed until now.",
+        ],
+        pieces: &[],
+    },
+    cell: Purpose {
+        name: "",
+        notes: &[],
+        pieces: &[
+            piece(&["cot", "bedroll", "straw", "bed"], Wall(1), 1.5, CLOTH),
+            piece(&["bucket", "shackles", "bones"], Around(1), 0.6, IRON),
+        ],
+    },
 };
 
 const MINE: Theme = Theme {
@@ -258,39 +363,205 @@ const MINE: Theme = Theme {
         bright: 2.0,
         dim: 5.0,
     }),
-    hall: &[
-        piece(&["minecart", "mine cart", "cart"], Around(2), 2.0, WOOD),
-        piece(&["crate"], Wall(3), 1.5, WOOD),
-        piece(&["barrel"], Wall(2), 1.0, WOOD),
-        piece(&["rubble", "rocks", "rock"], Around(3), 1.5, STONE),
-    ],
+    hall: Purpose {
+        name: "Main chamber",
+        notes: &[
+            "All tunnels meet here. The miners left in a hurry and did not take their things along.",
+            "The ceiling creaks. A loud noise brings part of it down.",
+        ],
+        pieces: &[
+            piece(&["minecart", "mine cart", "cart"], Around(2), 2.0, WOOD),
+            piece(&["crate"], Wall(3), 1.5, WOOD),
+            piece(&["barrel"], Wall(2), 1.0, WOOD),
+            piece(&["rubble", "rocks", "rock"], Around(3), 1.5, STONE),
+        ],
+    },
     rooms: &[
-        &[
-            piece(&["ore", "crystal", "gem"], Around(3), 1.0, (90, 130, 150)),
-            piece(&["rubble", "rocks", "rock"], Around(4), 1.5, STONE),
-            piece(&["pickaxe", "shovel"], Around(1), 1.0, IRON),
-        ],
-        &[
-            piece(&["campfire", "fire pit"], Middle, 1.5, WOOD),
-            piece(&["bedroll", "tent"], Around(3), 2.0, CLOTH),
-        ],
-        &[
-            piece(&["crate"], Wall(4), 1.5, WOOD),
-            piece(&["barrel"], Wall(3), 1.0, WOOD),
-            piece(&["minecart", "mine cart", "cart"], Around(1), 2.0, WOOD),
-        ],
+        Purpose {
+            name: "Work face",
+            notes: &[
+                "The vein goes on into the rock. Something on the other side is digging towards it.",
+                "Good ore, and nobody works here any more. The last ones heard knocking.",
+                "The air is bad: open flames burn blue here.",
+            ],
+            pieces: &[
+                piece(&["ore", "crystal", "gem"], Around(3), 1.0, (90, 130, 150)),
+                piece(&["rubble", "rocks", "rock"], Around(4), 1.5, STONE),
+                piece(&["pickaxe", "shovel"], Around(1), 1.0, IRON),
+            ],
+        },
+        Purpose {
+            name: "Camp",
+            notes: &[
+                "The miners rested here. The ashes are still warm.",
+                "Somebody lives here who is no miner.",
+                "There is one bed more than there were miners.",
+            ],
+            pieces: &[
+                piece(&["campfire", "fire pit"], Middle, 1.5, WOOD),
+                piece(&["bedroll", "tent"], Around(3), 2.0, CLOTH),
+            ],
+        },
+        Purpose {
+            name: "Store",
+            notes: &[
+                "Tools, timber and provisions. Something has gnawed at the provisions.",
+                "The blasting powder is kept here. It has become damp, or has it?",
+                "The shift book lies here; the last entry breaks off.",
+            ],
+            pieces: &[
+                piece(&["crate"], Wall(4), 1.5, WOOD),
+                piece(&["barrel"], Wall(3), 1.0, WOOD),
+                piece(&["minecart", "mine cart", "cart"], Around(1), 2.0, WOOD),
+            ],
+        },
     ],
-    secret: TREASURE,
-    cell: &[],
+    secret: Purpose {
+        name: "Hidden vein",
+        notes: &["Behind a secret door. Someone found more here than they told the others."],
+        pieces: TREASURE,
+    },
+    cells: NOTHING,
+    cell: NOTHING,
 };
 
-pub static THEMES: [Theme; 4] = [PLAIN, CRYPT, PRISON, MINE];
+const STRONGHOLD: Theme = Theme {
+    name: "Stronghold",
+    layout: Layout {
+        cut_corners: 0.15,
+        round: 0.15,
+        crumbled: 0.0,
+        niches: 0.0,
+        cell_blocks: 0.0,
+        tunnels: false,
+        doors: Doors {
+            arch: 0.2,
+            portcullis: 0.08,
+            open: 0.12,
+            locked: 0.3,
+        },
+        corridor_lamps: 12,
+    },
+    floor: &["stone floor", "flagstone", "stone tiles", "stone"],
+    wall: &["stone wall", "stone", "brick"],
+    lamp: Some(Lamp {
+        words: &["torch", "sconce", "candelabra", "lantern"],
+        color: (255, 180, 100),
+        bright: 2.0,
+        dim: 5.0,
+    }),
+    hall: Purpose {
+        name: "Great hall",
+        notes: &[
+            "The masters of this place receive their guests here. Who sits at the table today?",
+            "Everyone comes through here sooner or later. Whoever waits long enough learns a secret.",
+        ],
+        pieces: &[
+            piece(&["table"], Middle, 3.5, WOOD),
+            piece(&["banner", "tapestry"], Wall(2), 1.5, CLOTH),
+            piece(&["bench", "chair"], Wall(4), 2.0, WOOD),
+            piece(&["statue", "pillar", "column"], Corners, 1.0, STONE),
+        ],
+    },
+    rooms: &[
+        Purpose {
+            name: "Guard room",
+            notes: &[
+                "Two or more are always on watch here. A noise from next door brings them.",
+                "The guards are bored, and one of them owes the others money.",
+                "The watch has fallen asleep, or so it seems.",
+            ],
+            pieces: &[
+                piece(&["table"], Middle, 2.0, WOOD),
+                piece(&["weapon rack", "armor stand"], Wall(2), 2.0, WOOD),
+                piece(&["stool", "chair"], Around(2), 1.0, WOOD),
+            ],
+        },
+        Purpose {
+            name: "Storage",
+            notes: &[
+                "Provisions for a few weeks. Somebody has been helping themselves.",
+                "Among the usual things is one that does not belong here.",
+                "The steward's list does not match what is in here.",
+            ],
+            pieces: &[
+                piece(&["crate"], Wall(4), 1.5, WOOD),
+                piece(&["barrel"], Wall(3), 1.0, WOOD),
+                piece(&["sack"], Around(2), 1.0, CLOTH),
+            ],
+        },
+        Purpose {
+            name: "Shrine",
+            notes: &[
+                "Those who live here pray to a power they don't name in front of strangers.",
+                "An offering brings a small blessing, a theft a great curse.",
+                "The shrine is older than the walls around it.",
+            ],
+            pieces: &[
+                piece(&["altar", "shrine"], Wall(1), 2.5, STONE),
+                piece(&["candle", "candelabra"], Wall(2), 0.8, BONE),
+                piece(&["statue"], Corners, 1.0, STONE),
+            ],
+        },
+        Purpose {
+            name: "Sleeping quarters",
+            notes: &[
+                "Half of them sleep while the others are on duty.",
+                "Someone hides a letter here that is not meant for the others.",
+                "One of the beds has not been slept in for days.",
+            ],
+            pieces: &[
+                piece(&["bed", "cot", "bunk"], Wall(4), 2.0, CLOTH),
+                piece(&["chest", "trunk"], Wall(2), 1.0, WOOD),
+            ],
+        },
+        Purpose {
+            name: "Kitchen",
+            notes: &[
+                "The cook hears everything and talks for a good meal.",
+                "The fire never goes out here. Something sweet and wrong is in the smell.",
+                "Food is being made for more people than live here.",
+            ],
+            pieces: &[
+                piece(
+                    &["hearth", "oven", "stove", "fireplace"],
+                    Wall(1),
+                    2.0,
+                    STONE,
+                ),
+                piece(&["table"], Middle, 2.0, WOOD),
+                piece(&["barrel"], Wall(2), 1.0, WOOD),
+            ],
+        },
+        Purpose {
+            name: "Study",
+            notes: &[
+                "Maps and letters: whoever reads them knows what is planned.",
+                "A book lies open; the page it was opened at is missing.",
+                "Someone has been searching here, and was in a hurry.",
+            ],
+            pieces: &[
+                piece(&["bookshelf", "bookcase", "shelf"], Wall(3), 2.0, WOOD),
+                piece(&["desk", "table"], Middle, 2.0, WOOD),
+            ],
+        },
+    ],
+    secret: Purpose {
+        name: "Hidden treasury",
+        notes: &["Behind a secret door. Only the master of this place knows of it, and one other."],
+        pieces: TREASURE,
+    },
+    cells: NOTHING,
+    cell: NOTHING,
+};
+
+pub static THEMES: [Theme; 5] = [PLAIN, CRYPT, PRISON, MINE, STRONGHOLD];
 
 impl Theme {
     /// All furniture there may be.
-    pub fn pieces(&self) -> impl Iterator<Item = &'static Piece> {
-        let purposes = [self.hall, self.secret, self.cell];
-        let purposes = purposes.into_iter().chain(self.rooms.iter().copied());
-        purposes.flat_map(|p: Purpose| p.iter())
+    pub fn pieces(&'static self) -> impl Iterator<Item = &'static Piece> {
+        let purposes = [&self.hall, &self.secret, &self.cells, &self.cell];
+        let purposes = purposes.into_iter().chain(self.rooms);
+        purposes.flat_map(|p| p.pieces)
     }
 }
