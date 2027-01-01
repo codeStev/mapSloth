@@ -25,7 +25,7 @@ const CHOICE: usize = 5;
 const LAMP: f64 = 0.8;
 
 impl Shelf {
-    pub fn of(theme: &Theme) -> Self {
+    pub fn of(theme: &'static Theme) -> Self {
         let mut shelf = Self {
             pieces: BTreeMap::new(),
             lamps: Vec::new(),

@@ -31,19 +31,19 @@ use exports::mapsloth::mods::{
     commands::{self, Command},
     tools::{self, Change, Event, Key, Phase, Tool},
 };
-use furnish::{Furnished, Furnisher, Space, Thing, Use};
+use furnish::{Furnished, Furnisher, Rect, Space, Thing, Use};
 use mapsloth::mods::{
     canvas::{self, Button, Line, Look, Menu, Number, Shape, Slot, Widget},
     map_edit, map_read,
     types::{
-        Blocking, Color, DoorKind, DoorState, NewDoor, NewFloor, NewLight, NewObject, NewWall,
-        Point, Stops,
+        Blocking, Color, DoorKind, DoorState, NewDoor, NewFloor, NewLight, NewNote, NewObject,
+        NewWall, Point, Stops,
     },
 };
 use outline::Line as WallLine;
 use plan::{Dungeon, Passage, Plan, SMALLEST};
 use shelf::Shelf;
-use theme::{Purpose, Rgb, THEMES, Theme};
+use theme::{NOTHING, Purpose, Rgb, THEMES, Theme};
 
 struct DungeonRooms;
 
@@ -76,6 +76,8 @@ struct Settings {
     ways_in: f64,
     /// In percent.
     furniture: f64,
+    /// A note for the GM in each room.
+    notes: bool,
 }
 
 impl Settings {
@@ -86,6 +88,7 @@ impl Settings {
         secret: 1.0,
         ways_in: 1.0,
         furniture: 50.0,
+        notes: true,
     };
 
     fn theme(&self) -> &'static Theme {
@@ -179,7 +182,7 @@ impl commands::Guest for DungeonRooms {
         let dice = &mut Dice::new(map_read::walls().len() as u64);
         let dungeon = plan::build(&Settings::USUAL.plan(whole), dice).ok_or_else(too_small)?;
         let rooms = dungeon.rooms;
-        build(dungeon, whole, None, None, &[])?;
+        build(dungeon, whole, None, None, &[], Vec::new())?;
         Ok(format!("Made {}", count_of(rooms)))
     }
 }
@@ -234,6 +237,7 @@ fn handle(state: &mut State, event: Event) -> bool {
                 state.shelf = None;
             }
             ("furniture", Change::Number(n)) => state.settings.furniture = n,
+            ("notes", Change::Picked(n)) => state.settings.notes = n == 0,
             ("full", Change::Number(n)) => state.settings.full = n,
             ("crumbled", Change::Number(n)) => state.settings.crumbled = n,
             ("secret", Change::Number(n)) => state.settings.secret = n.round(),
@@ -306,6 +310,12 @@ fn panel(state: &State) -> Vec<Widget> {
         ));
         let hint = "Furniture and textures come from your library, found by their names.";
         panel.push(Widget::Hint(hint.into()));
+        panel.push(Widget::Caption("Notes for the GM".into()));
+        panel.push(Widget::Menu(Menu {
+            id: "notes".into(),
+            options: vec!["What each room is for".into(), "None".into()],
+            selected: u32::from(!state.settings.notes),
+        }));
     }
     panel.push(number("full", "How full (%)", 100.0, state.settings.full));
     // Where all rooms are caves anyway, it changes nothing.
@@ -350,21 +360,28 @@ fn replace(state: &mut State, area: Area, mut built: Vec<String>) {
     let theme = state.settings.theme();
     let themed = state.settings.theme > 0;
     let shelf = themed.then(|| &*state.shelf.get_or_insert_with(|| Shelf::of(theme)));
+    let purposes = purposes_of(&dungeon.spaces, theme, dice);
     let furnished = shelf.map_or(Vec::new(), |shelf| {
         furnish_all(
             &dungeon,
+            &purposes,
             theme,
             shelf,
             state.settings.furniture / 100.0,
             dice,
         )
     });
+    let notes = if state.settings.notes {
+        notes_for(&dungeon.spaces, &purposes, dice)
+    } else {
+        Vec::new()
+    };
     let floor = state
         .floor
         .as_ref()
         .or(shelf.and_then(|s| s.floor.as_ref()));
     let wall = state.wall.as_ref().or(shelf.and_then(|s| s.wall.as_ref()));
-    match build(dungeon, area, floor, wall, &furnished) {
+    match build(dungeon, area, floor, wall, &furnished, notes) {
         Ok(new) => {
             let missing = match shelf {
                 Some(shelf) if state.settings.furniture > 0.0 => &shelf.missing[..],
@@ -404,6 +421,7 @@ fn build(
     floor: Option<&String>,
     wall: Option<&String>,
     furnished: &[Furnished],
+    notes: Vec<Note>,
 ) -> Result<Vec<String>, String> {
     let on_map = |(x, y): outline::Pt| Point {
         x: area.x + x,
@@ -448,6 +466,14 @@ fn build(
             color: opaque(lamp.color),
         })?);
     }
+    // MapSloth numbers them in this order.
+    for Note { at, title, text } in notes {
+        new.push(map_edit::add_note(&NewNote {
+            at: on_map(at),
+            title: title.into(),
+            text: text.into(),
+        })?);
+    }
     Ok(new)
 }
 
@@ -477,9 +503,28 @@ fn listed(names: &[&str]) -> String {
     format!("{}{more}", names[..few].join(", "))
 }
 
-/// Decides what each room is for and furnishes it.
+/// Decides what each of `spaces` is for.
+fn purposes_of(spaces: &[Space], theme: &'static Theme, dice: &mut Dice) -> Vec<&'static Purpose> {
+    // In turn, so that a small dungeon has one of each.
+    let count = theme.rooms.len().max(1);
+    let mut next = dice.below(count as u32) as usize;
+    let purpose = |space: &Space| match space.use_as {
+        Use::Hall => &theme.hall,
+        Use::Secret => &theme.secret,
+        Use::Cell => &theme.cell,
+        Use::Aisle => &theme.cells,
+        Use::Room => {
+            next += 1;
+            theme.rooms.get(next % count).unwrap_or(&NOTHING)
+        }
+    };
+    spaces.iter().map(purpose).collect()
+}
+
+/// Furnishes and lights all rooms and corridors.
 fn furnish_all(
     dungeon: &Dungeon,
+    purposes: &[&Purpose],
     theme: &'static Theme,
     shelf: &Shelf,
     amount: f64,
@@ -490,30 +535,50 @@ fn furnish_all(
         find: |piece: &theme::Piece| shelf.items(piece),
         lamp: theme.lamp.as_ref().map(|lamp| (lamp, &shelf.lamps[..])),
     };
-    // In turn, so that a small dungeon has one of each.
-    let mut next = dice.below(theme.rooms.len().max(1) as u32) as usize;
-    let mut purpose = |space: &Space| -> Purpose {
-        match space.use_as {
-            Use::Hall => theme.hall,
-            Use::Secret => theme.secret,
-            Use::Cell => theme.cell,
-            Use::Aisle => &[],
-            Use::Room => {
-                next += 1;
-                theme
-                    .rooms
-                    .get(next % theme.rooms.len().max(1))
-                    .copied()
-                    .unwrap_or_default()
-            }
-        }
-    };
-    let rooms = dungeon.spaces.iter();
+    let rooms = dungeon.spaces.iter().zip(purposes);
     let mut all: Vec<Furnished> = rooms
-        .map(|space| furnisher.furnish(space, purpose(space), dice))
+        .map(|(space, purpose)| furnisher.furnish(space, purpose, dice))
         .collect();
     all.push(furnisher.hang_lamps(&dungeon.lamps, dice));
     all
+}
+
+/// A note for the GM.
+struct Note {
+    at: outline::Pt,
+    title: &'static str,
+    text: &'static str,
+}
+
+/// What each room is for, from the top left to the bottom right.
+fn notes_for(spaces: &[Space], purposes: &[&'static Purpose], dice: &mut Dice) -> Vec<Note> {
+    let rooms = spaces.iter().zip(purposes);
+    let mut rooms: Vec<_> = rooms
+        .filter(|(_, purpose)| !purpose.notes.is_empty())
+        .map(|(space, purpose)| (Rect::of(&space.floor).middle(), *purpose))
+        .collect();
+    // Row by row, each a few cells high.
+    let row = |at: outline::Pt| (at.1 / 8.0).floor();
+    rooms.sort_by(|(a, _), (b, _)| row(*a).total_cmp(&row(*b)).then(a.0.total_cmp(&b.0)));
+    let first = dice.below(6) as usize;
+    let mut notes: Vec<Note> = Vec::new();
+    for (
+        at,
+        Purpose {
+            name, notes: texts, ..
+        },
+    ) in rooms
+    {
+        // Rooms of the same kind say different things, as long as there are some.
+        let same = notes.iter().filter(|n| n.title == *name).count();
+        let text = texts[(first + same) % texts.len()];
+        notes.push(Note {
+            at,
+            title: name,
+            text,
+        });
+    }
+    notes
 }
 
 fn add_door(wall: &str, at: Point, passage: Passage) -> Result<(), String> {

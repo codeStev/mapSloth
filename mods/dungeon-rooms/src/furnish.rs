@@ -59,7 +59,7 @@ impl Rect {
         })
     }
 
-    fn middle(&self) -> Pt {
+    pub fn middle(&self) -> Pt {
         (
             (self.left + self.right) / 2.0,
             (self.top + self.bottom) / 2.0,
@@ -109,14 +109,18 @@ pub struct Furnished {
 }
 
 impl<'a, Find: Fn(&Piece) -> &'a [Item]> Furnisher<'a, Find> {
-    pub fn furnish(&self, space: &Space, purpose: Purpose, dice: &mut Dice) -> Furnished {
+    pub fn furnish(&self, space: &Space, purpose: &Purpose, dice: &mut Dice) -> Furnished {
         let mut room = Filling {
             space,
             bounds: Rect::of(&space.floor),
             taken: space.ways.clone(),
             out: Furnished::default(),
         };
-        let pieces = if self.amount > 0.0 { purpose } else { &[] };
+        let pieces = if self.amount > 0.0 {
+            purpose.pieces
+        } else {
+            &[]
+        };
         for piece in pieces {
             let items = (self.find)(piece);
             if items.is_empty() {
