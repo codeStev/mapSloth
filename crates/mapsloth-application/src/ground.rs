@@ -207,8 +207,7 @@ fn filled(outline: &[Point], area: Samples) -> Vec<f64> {
         }
         crossings.sort_by(f64::total_cmp);
         let line = (row / ROWS_PER_SAMPLE) as usize * width;
-        for span in crossings.chunks_exact(2) {
-            let (from, to) = (span[0], span[1]);
+        for &[from, to] in crossings.as_chunks().0 {
             for x in from.floor() as usize..(to.ceil() as usize).min(width) {
                 let inside = to.min(x as f64 + 1.0) - from.max(x as f64);
                 values[line + x] += inside.max(0.0) * share;
