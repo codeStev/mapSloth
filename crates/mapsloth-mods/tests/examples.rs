@@ -31,11 +31,11 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{
     door::{Door, DoorKind},
-    fluid::FluidKind,
+    fluid::{Fluid, FluidKind},
     geometry::Point,
     note::Note,
     portal::Target,
-    scene::{ContentHash, Scene},
+    scene::{ContentHash, PlacedObject, Scene},
     terrain::Surface,
 };
 use mapsloth_mods::WasmModRuntime;
@@ -546,6 +546,30 @@ fn notes_tell_the_gm_what_each_room_is_for() {
         h.with(|cx| tool.panel_event(cx, &again));
         assert!(h.scene().notes.is_empty());
         assert!(!h.scene().walls.is_empty());
+    }
+}
+
+#[test]
+fn a_temple_has_a_pool_that_goes_with_the_next_build() {
+    for (_folder, runtime) in both_with(|| Box::new(Furniture)) {
+        let mut parts = start(&runtime, "dungeon-rooms");
+        let tool = parts.tools[0].as_mut();
+        let mut h = themed(tool, 5, 44.0);
+        let pools = h.scene().fluids.clone();
+        assert!(!pools.is_empty());
+        for pool in &pools {
+            assert_eq!(pool.kind, FluidKind::Water);
+            let on_floor = |p: &Point| h.scene().fills.iter().any(|f| f.contains(*p));
+            assert!(pool.polygon.iter().all(on_floor), "inside its room");
+            let in_water = |o: &PlacedObject| pool.contains(o.transform.position);
+            assert!(!h.scene().objects.iter().any(in_water), "nothing in it");
+        }
+        assert!(h.scene().notes.iter().any(|n| n.title == "Cleansing pool"));
+
+        let again = PanelEvent::Button { id: "again".into() };
+        h.with(|cx| tool.panel_event(cx, &again));
+        let old = |f: &Fluid| pools.iter().any(|p| p.id == f.id);
+        assert!(!h.scene().fluids.iter().any(old), "in place of the first");
     }
 }
 

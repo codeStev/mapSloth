@@ -36,8 +36,8 @@ use mapsloth::mods::{
     canvas::{self, Button, Line, Look, Menu, Number, Shape, Slot, Widget},
     map_edit, map_read,
     types::{
-        Blocking, Color, DoorKind, DoorState, NewDoor, NewFloor, NewLight, NewNote, NewObject,
-        NewWall, Point, Stops,
+        Blocking, Color, DoorKind, DoorState, LiquidKind, NewDoor, NewFloor, NewLight, NewLiquid,
+        NewNote, NewObject, NewWall, Point, Stops,
     },
 };
 use outline::Line as WallLine;
@@ -455,6 +455,15 @@ fn build(
         }
         new.push(id);
     }
+    for shore in furnished.iter().flat_map(|f| &f.pools) {
+        new.push(map_edit::add_liquid(&NewLiquid {
+            kind: LiquidKind::Water,
+            outline: shore.iter().copied().map(on_map).collect(),
+            islands: Vec::new(),
+            depth: None,
+            layer: None,
+        })?);
+    }
     for thing in furnished.iter().flat_map(|f| &f.things) {
         new.push(add_thing(thing, on_map(thing.at))?);
     }
@@ -508,14 +517,24 @@ fn purposes_of(spaces: &[Space], theme: &'static Theme, dice: &mut Dice) -> Vec<
     // In turn, so that a small dungeon has one of each.
     let count = theme.rooms.len().max(1);
     let mut next = dice.below(count as u32) as usize;
+    let fits = |purpose: &Purpose, space: &Space| {
+        purpose.pool == 0.0 || space.pool(purpose.pool).is_some()
+    };
+    // A pool goes into the first room that has the space for it.
+    let mut waiting = theme.rooms.iter().find(|p| p.pool > 0.0);
     let purpose = |space: &Space| match space.use_as {
         Use::Hall => &theme.hall,
         Use::Secret => &theme.secret,
         Use::Cell => &theme.cell,
         Use::Aisle => &theme.cells,
         Use::Room => {
-            next += 1;
-            theme.rooms.get(next % count).unwrap_or(&NOTHING)
+            if let Some(purpose) = waiting.take_if(|p| fits(p, space)) {
+                return purpose;
+            }
+            let mut in_turn = theme.rooms.iter().cycle().skip(next + 1).take(count);
+            let found = in_turn.position(|p| fits(p, space)).unwrap_or(0);
+            next = (next + 1 + found) % count;
+            theme.rooms.get(next).unwrap_or(&NOTHING)
         }
     };
     spaces.iter().map(purpose).collect()

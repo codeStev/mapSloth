@@ -16,6 +16,23 @@ pub struct Space {
     pub ways: Vec<Rect>,
 }
 
+impl Space {
+    /// Where a pool fits into the middle that takes `share` of the space's
+    /// length and width, or somewhat less.
+    pub fn pool(&self, share: f64) -> Option<Rect> {
+        let b = Rect::of(&self.floor);
+        let pool = |step: u32| {
+            let share = share * (1.0 - 0.1 * f64::from(step));
+            let size = ((b.right - b.left) * share, (b.bottom - b.top) * share);
+            (size.0.min(size.1) >= SMALLEST_POOL).then(|| Rect::around(b.middle(), size))
+        };
+        (0..6).map_while(pool).find(|pool| {
+            let all = pool.with_shore();
+            all.is_in(&self.floor) && !self.ways.iter().any(|w| w.overlaps(&all))
+        })
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Use {
     Hall,
@@ -59,11 +76,63 @@ impl Rect {
         })
     }
 
+    fn with_shore(&self) -> Self {
+        Self {
+            left: self.left - SHORE,
+            top: self.top - SHORE,
+            right: self.right + SHORE,
+            bottom: self.bottom + SHORE,
+        }
+    }
+
+    /// Its outline, `cut` cells of each side missing at the corners.
+    fn with_cut_corners(&self, cut: f64) -> Vec<Pt> {
+        let Self {
+            left,
+            top,
+            right,
+            bottom,
+        } = *self;
+        vec![
+            (left + cut, top),
+            (right - cut, top),
+            (right, top + cut),
+            (right, bottom - cut),
+            (right - cut, bottom),
+            (left + cut, bottom),
+            (left, bottom - cut),
+            (left, top + cut),
+        ]
+    }
+
     pub fn middle(&self) -> Pt {
         (
             (self.left + self.right) / 2.0,
             (self.top + self.bottom) / 2.0,
         )
+    }
+
+    /// Whether all of it is on `floor`.
+    fn is_in(&self, floor: &[Pt]) -> bool {
+        let (x, y) = self.middle();
+        let corners = [
+            (self.left, self.top),
+            (self.right, self.top),
+            (self.right, self.bottom),
+            (self.left, self.bottom),
+        ];
+        let middles = [
+            (x, self.top),
+            (self.right, y),
+            (x, self.bottom),
+            (self.left, y),
+        ];
+        let mut points = corners.into_iter().chain(middles);
+        // No corner of the walls may stick into it either.
+        let clear = !floor
+            .iter()
+            .any(|p| p.0 > self.left && p.0 < self.right && p.1 > self.top && p.1 < self.bottom);
+        clear && points.all(|p| contains(floor, p))
     }
 
     fn overlaps(&self, other: &Self) -> bool {
@@ -106,6 +175,8 @@ pub struct Furnisher<'a, Find> {
 pub struct Furnished {
     pub things: Vec<Thing>,
     pub lights: Vec<(Pt, &'static Lamp)>,
+    /// The shores of pools.
+    pub pools: Vec<Vec<Pt>>,
 }
 
 impl<'a, Find: Fn(&Piece) -> &'a [Item]> Furnisher<'a, Find> {
@@ -116,6 +187,10 @@ impl<'a, Find: Fn(&Piece) -> &'a [Item]> Furnisher<'a, Find> {
             taken: space.ways.clone(),
             out: Furnished::default(),
         };
+        if let Some(pool) = space.pool(purpose.pool) {
+            room.taken.push(pool.with_shore());
+            room.out.pools.push(pool.with_cut_corners(0.3));
+        }
         let pieces = if self.amount > 0.0 {
             purpose.pieces
         } else {
@@ -213,6 +288,12 @@ struct Filling<'a> {
     out: Furnished,
 }
 
+/// A smaller pool isn't worth it, in cells.
+const SMALLEST_POOL: f64 = 1.2;
+
+/// Free ground around a pool.
+const SHORE: f64 = 0.3;
+
 /// Free space around everything.
 const GAP: f64 = 0.08;
 
@@ -305,7 +386,7 @@ impl Filling<'_> {
                 _ => (b.left + off, along(b.top, b.bottom)),
             };
             let turn = f64::from(side) * 90.0;
-            if self.inside(&bounds_of(item, at, turn)) {
+            if bounds_of(item, at, turn).is_in(&self.space.floor) {
                 // As close to the wall as it gets: free or not.
                 return self.set(item, at, turn, color);
             }
@@ -316,7 +397,7 @@ impl Filling<'_> {
     /// Puts it there if there is room.
     fn set(&mut self, item: &Item, at: Pt, rotation: f64, color: Rgb) -> bool {
         let place = bounds_of(item, at, rotation);
-        if self.taken.iter().any(|r| r.overlaps(&place)) || !self.inside(&place) {
+        if self.taken.iter().any(|r| r.overlaps(&place)) || !place.is_in(&self.space.floor) {
             return false;
         }
         self.taken.push(place);
@@ -327,25 +408,6 @@ impl Filling<'_> {
             color,
         });
         true
-    }
-
-    /// Whether all of `r` is on the floor.
-    fn inside(&self, r: &Rect) -> bool {
-        let (x, y) = r.middle();
-        let corners = [
-            (r.left, r.top),
-            (r.right, r.top),
-            (r.right, r.bottom),
-            (r.left, r.bottom),
-        ];
-        let middles = [(x, r.top), (r.right, y), (x, r.bottom), (r.left, y)];
-        let floor = &self.space.floor;
-        let mut points = corners.into_iter().chain(middles);
-        // No corner of the walls may stick into it either.
-        let clear = !floor
-            .iter()
-            .any(|p| p.0 > r.left && p.0 < r.right && p.1 > r.top && p.1 < r.bottom);
-        clear && points.all(|p| contains(floor, p))
     }
 }
 
