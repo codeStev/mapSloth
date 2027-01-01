@@ -6,11 +6,11 @@ wit_bindgen::generate!({
     inline: "
         package example:text-map;
         world text-map {
-            import mapsloth:mods/log@1.0.0;
-            import mapsloth:mods/map-read@1.0.0;
-            import mapsloth:mods/map-edit@1.0.0;
-            export mapsloth:mods/importers@1.0.0;
-            export mapsloth:mods/exporters@1.0.0;
+            import mapsloth:mods/log@1.1.0;
+            import mapsloth:mods/map-read@1.1.0;
+            import mapsloth:mods/map-edit@1.1.0;
+            export mapsloth:mods/importers@1.1.0;
+            export mapsloth:mods/exporters@1.1.0;
         }
     ",
     generate_all,

@@ -6,7 +6,7 @@
 use mapsloth_application::{
     doors::{self, DoorLook},
     editor::SceneEditor,
-    fills, lights, limits, notes, paths,
+    fills, fluids, ground, lights, limits, notes, paths, portals,
     ports::{ASSET_PIXELS_PER_CELL, AssetLibrary, AssetQuery, AssetSummary, IdGenerator},
     selection::Element,
     walls::{self, WallLook, WallSnap},
@@ -14,19 +14,26 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::{self, Appearance},
     command::{
-        AddLightCommand, Command, CommandError, MAX_MAP_CELLS, PlaceObjectCommand,
-        RemoveObjectCommand, ResizeMapCommand, SwitchLevelCommand, TransformObjectCommand,
+        AddLightCommand, AddPortalCommand, Command, CommandError, MAX_MAP_CELLS,
+        PlaceObjectCommand, RemoveObjectCommand, ResizeMapCommand, SwitchLevelCommand,
+        TransformObjectCommand,
     },
     door,
     fill::Fill,
-    geometry::{self, Transform},
-    id::{DoorId, FillId, LayerId, LevelId, LightId, NoteId, ObjectId, PathId, WallId},
+    fluid::{Fluid, FluidKind},
+    geometry::{self, Rect, Transform},
+    id::{
+        AnchorId, DoorId, FillId, FluidId, LayerId, LevelId, LightId, NoteId, ObjectId, PathId,
+        PortalId, WallId,
+    },
     level::LevelInfo,
     light::Light,
     note::Note,
     opaque::Opaque,
     path::Path,
+    portal::{Anchor, Portal, Target, Trigger},
     scene::{ContentHash, DistanceUnit, Layer, PlacedObject, Scene},
+    terrain::Surface,
     wall::{Block, Blocking, Wall, closest_on_segment},
 };
 use mapsloth_plugin_api::Capability;
@@ -202,6 +209,86 @@ fn state_out(state: door::DoorState) -> types::DoorState {
     }
 }
 
+fn liquid_in(kind: types::LiquidKind) -> Result<FluidKind, String> {
+    Ok(match kind {
+        types::LiquidKind::Water => FluidKind::Water,
+        types::LiquidKind::Lava => FluidKind::Lava,
+        types::LiquidKind::Swamp => FluidKind::Swamp,
+        types::LiquidKind::Acid => FluidKind::Acid,
+        types::LiquidKind::Other(name) => FluidKind::Custom(short("liquid's name", name)?),
+    })
+}
+
+fn liquid_out(kind: &FluidKind) -> types::LiquidKind {
+    match kind {
+        FluidKind::Water => types::LiquidKind::Water,
+        FluidKind::Lava => types::LiquidKind::Lava,
+        FluidKind::Swamp => types::LiquidKind::Swamp,
+        FluidKind::Acid => types::LiquidKind::Acid,
+        FluidKind::Custom(name) => types::LiquidKind::Other(name.clone()),
+    }
+}
+
+fn paint_in(paint: types::Paint) -> Result<ground::GroundPaint, String> {
+    Ok(match paint {
+        types::Paint::Texture(asset) => ground::GroundPaint::Texture(hash(&asset)?),
+        types::Paint::Color(color) => ground::GroundPaint::Color(color_in(color)),
+    })
+}
+
+fn paint_out(paint: ground::GroundPaint) -> types::Paint {
+    match paint {
+        ground::GroundPaint::Texture(asset) => types::Paint::Texture(asset.as_str().into()),
+        ground::GroundPaint::Color(color) => types::Paint::Color(color_out(color)),
+    }
+}
+
+fn trigger_in(trigger: types::PortalTrigger) -> Trigger {
+    match trigger {
+        types::PortalTrigger::Enter => Trigger::Enter,
+        types::PortalTrigger::Use => Trigger::Interact,
+        types::PortalTrigger::Gm => Trigger::Gm,
+    }
+}
+
+fn trigger_out(trigger: Trigger) -> types::PortalTrigger {
+    match trigger {
+        Trigger::Enter => types::PortalTrigger::Enter,
+        Trigger::Interact => types::PortalTrigger::Use,
+        Trigger::Gm => types::PortalTrigger::Gm,
+    }
+}
+
+/// A portal's area as it goes onto the map, its level apart.
+fn anchor_in(area: types::PortalArea, id: AnchorId) -> Result<(Anchor, Option<LevelId>), String> {
+    let at = point(area.at)?;
+    let side = |what, v| within(what, v, (0.05, MAX_MAP_CELLS));
+    let (width, height) = (side("width", area.size.x)?, side("height", area.size.y)?);
+    let anchor = Anchor {
+        id,
+        rect: Rect::spanning(at, geometry::Point::new(at.x + width, at.y + height)),
+        facing: degrees(area.facing)?,
+        level: None,
+        art: area.image.as_deref().map(hash).transpose()?,
+    };
+    let level = area.level.as_deref().map(id_of).transpose()?;
+    Ok((anchor, level.map(LevelId)))
+}
+
+fn anchor_out(anchor: &Anchor, level: Option<LevelId>) -> types::PortalArea {
+    let Rect { min, max } = anchor.rect;
+    types::PortalArea {
+        at: out(min),
+        size: types::Point {
+            x: max.x - min.x,
+            y: max.y - min.y,
+        },
+        level: level.map(|l| id_text(l.0)),
+        image: anchor.art.as_ref().map(|a| a.as_str().into()),
+        facing: anchor.facing,
+    }
+}
+
 impl types::Host for State {}
 
 impl log::Host for State {
@@ -250,6 +337,24 @@ impl State {
     ) -> Result<T, String> {
         let work = self.work.as_mut().ok_or(NO_MAP)?;
         edit(&mut work.editor, self.outside.ids.as_mut()).map_err(text)
+    }
+
+    /// Paints the part of the ground `where_to` tells, `strength` of it.
+    fn paint(
+        &mut self,
+        strength: f64,
+        paint: Option<types::Paint>,
+        where_to: impl FnOnce(&Scene) -> Result<ground::Cover, &'static str>,
+    ) -> Result<(), String> {
+        let strength = within("cover", strength, (0.0, 1.0))?;
+        let paint = paint.map(paint_in).transpose()?;
+        self.edit(|e, _| {
+            if paint.as_ref().is_some_and(|p| ground::is_full_for(e, p)) {
+                return Err("the ground has no room for another paint".to_owned());
+            }
+            let cover = where_to(e.scene())?;
+            ground::paint(e, &cover, strength, paint.as_ref()).map_err(text)
+        })
     }
 }
 
@@ -427,6 +532,64 @@ impl map_read::Host for State {
         })
     }
 
+    fn liquids(&mut self) -> Vec<types::Liquid> {
+        self.read(|s| {
+            let liquid = |f: &Fluid| types::Liquid {
+                id: id_text(f.id.0),
+                liquid: types::NewLiquid {
+                    kind: liquid_out(&f.kind),
+                    outline: all_out(&f.polygon),
+                    islands: f.holes.iter().map(|h| all_out(h)).collect(),
+                    depth: Some(f.depth),
+                    layer: f.layer.map(|l| id_text(l.0)),
+                },
+            };
+            s.fluids.iter().map(liquid).collect()
+        })
+    }
+
+    fn ground_at(&mut self, at: types::Point) -> Vec<types::Painted> {
+        let Ok(at) = point(at) else {
+            return Vec::new();
+        };
+        self.read(|s| {
+            let ground = s.surface(Surface::Ground);
+            let paints = ground.map_or_else(Vec::new, |g| ground::paints_at(g, at));
+            let painted = |(paint, cover)| types::Painted {
+                paint: paint_out(paint),
+                cover,
+            };
+            paints.into_iter().map(painted).collect()
+        })
+    }
+
+    fn portals(&mut self) -> Vec<types::Portal> {
+        self.read(|s| {
+            let portal = |p: &Portal| {
+                let start = p.levels.first().copied();
+                types::Portal {
+                    id: id_text(p.id.0),
+                    portal: types::NewPortal {
+                        name: p.label.clone(),
+                        start: anchor_out(&p.anchor, start),
+                        target: match &p.target {
+                            Target::None => types::PortalTarget::Nowhere,
+                            Target::Here(a) => {
+                                types::PortalTarget::Area(anchor_out(a, a.level.or(start)))
+                            }
+                            Target::Elsewhere { label, .. } => {
+                                types::PortalTarget::OtherMap(label.clone())
+                            }
+                        },
+                        both_ways: p.bidirectional,
+                        trigger: trigger_out(p.trigger),
+                    },
+                }
+            };
+            s.level_portals().map(portal).collect()
+        })
+    }
+
     fn selection(&mut self) -> Vec<types::Id> {
         let Some(work) = &self.work else {
             return Vec::new();
@@ -589,6 +752,104 @@ impl map_edit::Host for State {
         })
     }
 
+    fn add_liquid(&mut self, liquid: types::NewLiquid) -> Result<types::Id, String> {
+        let kind = liquid_in(liquid.kind)?;
+        let polygon = points(liquid.outline, 3)?;
+        let holes: Vec<_> = liquid
+            .islands
+            .into_iter()
+            .map(|island| points(island, 3))
+            .collect::<Result<_, _>>()?;
+        if polygon.len() + holes.iter().map(Vec::len).sum::<usize>() > limits::MAX_POINTS {
+            return Err("it has too many points".into());
+        }
+        let deep = |d| within("depth", d, (0.0, limits::MAX_DEPTH));
+        let depth = liquid.depth.map(deep).transpose()?;
+        let layer = liquid.layer.as_deref().map(id_of).transpose()?;
+        self.edit(|e, ids| {
+            let id = FluidId(ids.next_id());
+            let fluid = Fluid {
+                id,
+                layer: layer.map(LayerId),
+                gameplay: kind.default_gameplay(),
+                kind,
+                polygon,
+                holes,
+                depth: depth.unwrap_or(fluids::DEFAULT_DEPTH),
+                flow: None,
+                opaque: Opaque::default(),
+            };
+            fluids::add(e, fluid).map(|()| id_text(id.0))
+        })
+    }
+
+    fn paint_ground(&mut self, stroke: types::GroundStroke) -> Result<(), String> {
+        let points = points(stroke.points, 1)?;
+        let radius = within("radius", stroke.radius, limits::BRUSH_RADIUS)?;
+        let softness = within("softness", stroke.softness, (0.0, 1.0))?;
+        self.paint(stroke.cover, stroke.paint, |scene| {
+            ground::Cover::stroke(scene, &points, radius, softness)
+                .ok_or("the stroke is too long; make several")
+        })
+    }
+
+    fn cover_ground(&mut self, area: types::GroundArea) -> Result<(), String> {
+        let outline = points(area.outline, 3)?;
+        let edge = within("edge", area.edge, (0.0, limits::BRUSH_RADIUS.1))?;
+        self.paint(area.cover, area.paint, |scene| {
+            Ok(ground::Cover::area(scene, &outline, edge))
+        })
+    }
+
+    fn add_portal(&mut self, portal: types::NewPortal) -> Result<types::Id, String> {
+        let label = short("name", portal.name)?;
+        let id = PortalId(self.outside.ids.next_id());
+        let (start, from) = anchor_in(portal.start, AnchorId(self.outside.ids.next_id()))?;
+        let target = match portal.target {
+            types::PortalTarget::Nowhere => None,
+            types::PortalTarget::Area(area) => {
+                Some(anchor_in(area, AnchorId(self.outside.ids.next_id()))?)
+            }
+            types::PortalTarget::OtherMap(_) => {
+                return Err("only the user can link to another map".into());
+            }
+        };
+        self.edit(|e, _| {
+            let here = e.scene().level.id;
+            let (from, to) = (
+                from.unwrap_or(here),
+                target.as_ref().and_then(|t| t.1).unwrap_or(here),
+            );
+            let levels = e.scene().levels();
+            if [from, to]
+                .iter()
+                .any(|l| !levels.iter().any(|i| i.id == *l))
+            {
+                return Err("there is no such level".to_owned());
+            }
+            let portal = Portal {
+                id,
+                label,
+                anchor: start,
+                target: target.map_or(Target::None, |(anchor, _)| {
+                    Target::Here(Anchor {
+                        level: (to != from).then_some(to),
+                        ..anchor
+                    })
+                }),
+                bidirectional: portal.both_ways,
+                trigger: trigger_in(portal.trigger),
+                elevation_change: 0.0,
+                active: true,
+                levels: vec![from],
+                opaque: Opaque::default(),
+            };
+            e.execute(&AddPortalCommand { portal, at: None })
+                .map_err(text)?;
+            Ok(id_text(id.0))
+        })
+    }
+
     fn remove(&mut self, element: types::Id) -> Result<(), String> {
         let id = id_of(&element)?;
         self.edit(|e, _| {
@@ -605,6 +866,10 @@ impl map_edit::Host for State {
                 paths::remove_path(e, PathId(id))
             } else if s.fill(FillId(id)).is_some() {
                 fills::remove_fill(e, FillId(id))
+            } else if s.portal(PortalId(id)).is_some() {
+                portals::remove_portal(e, PortalId(id))
+            } else if s.fluids.iter().any(|f| f.id == FluidId(id)) {
+                fluids::remove(e, FluidId(id))
             } else {
                 e.execute(&RemoveObjectCommand { id: ObjectId(id) })
             }
@@ -629,13 +894,18 @@ const ON_WALL: f64 = 1e-6;
 
 const NO_MAP: &str = "there is no map right now";
 
-fn placed(at: types::Point, scale: f64, rotation: f64) -> Result<Transform, String> {
-    let scale = within("scale", scale, limits::OBJECT_SCALE)?;
-    if !rotation.is_finite() {
+/// An angle as 0 to 360 degrees.
+fn degrees(angle: f64) -> Result<f64, String> {
+    if !angle.is_finite() {
         return Err("the rotation is no number".into());
     }
+    Ok(angle.rem_euclid(360.0))
+}
+
+fn placed(at: types::Point, scale: f64, rotation: f64) -> Result<Transform, String> {
+    let scale = within("scale", scale, limits::OBJECT_SCALE)?;
     Ok(Transform {
-        rotation: rotation.rem_euclid(360.0),
+        rotation: degrees(rotation)?,
         scale: geometry::Point::new(scale, scale),
         ..Transform::at(point(at)?)
     })

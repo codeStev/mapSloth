@@ -5,9 +5,9 @@ wit_bindgen::generate!({
     inline: "
         package example:round-room;
         world round-room {
-            import mapsloth:mods/map-edit@1.0.0;
-            import mapsloth:mods/canvas@1.0.0;
-            export mapsloth:mods/tools@1.0.0;
+            import mapsloth:mods/map-edit@1.1.0;
+            import mapsloth:mods/canvas@1.1.0;
+            export mapsloth:mods/tools@1.1.0;
         }
     ",
     generate_all,
@@ -46,8 +46,11 @@ impl Guest for RoundRoom {
         vec![Tool {
             id: "round-room".into(),
             name: "Round room".into(),
-            hint: "Drag from the middle of the room outwards; a click draws one of the radius set".into(),
-            touch_hint: "Drag from the middle of the room outwards; a tap draws one of the radius set".into(),
+            hint: "Drag from the middle of the room outwards; a click draws one of the radius set"
+                .into(),
+            touch_hint:
+                "Drag from the middle of the room outwards; a tap draws one of the radius set"
+                    .into(),
             icon: "M4 12a8 8 0 1 0 16 0a8 8 0 1 0 -16 0M12 12L18 6".into(),
         }]
     }

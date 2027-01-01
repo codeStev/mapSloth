@@ -6,12 +6,12 @@ wit_bindgen::generate!({
     inline: "
         package example:dungeon-rooms;
         world dungeon-rooms {
-            import mapsloth:mods/map-read@1.0.0;
-            import mapsloth:mods/map-edit@1.0.0;
-            import mapsloth:mods/assets@1.0.0;
-            import mapsloth:mods/canvas@1.0.0;
-            export mapsloth:mods/commands@1.0.0;
-            export mapsloth:mods/tools@1.0.0;
+            import mapsloth:mods/map-read@1.1.0;
+            import mapsloth:mods/map-edit@1.1.0;
+            import mapsloth:mods/assets@1.1.0;
+            import mapsloth:mods/canvas@1.1.0;
+            export mapsloth:mods/commands@1.1.0;
+            export mapsloth:mods/tools@1.1.0;
         }
     ",
     generate_all,

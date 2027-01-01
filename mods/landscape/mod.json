@@ -1,0 +1,9 @@
+{
+  "id": "example.landscape",
+  "name": "Landscape",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "MapSloth",
+  "description": "Puts a pond with an island, a muddy shore and a way across into the middle of the map.",
+  "capabilities": ["read-map", "edit-map"]
+}

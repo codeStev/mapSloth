@@ -31,6 +31,8 @@ pub type NewIds = Arc<dyn Fn() -> Box<dyn IdGenerator> + Send + Sync>;
 
 /// The interface's package, as components name it in their imports.
 const PACKAGE: &str = "mapsloth:mods/";
+/// The interface's version in `wit/mods.wit`: major, minor.
+const INTERFACE: (u64, u64) = (1, 1);
 
 /// Runs mods with Wasmtime (ADR-0134).
 pub struct WasmModRuntime {
@@ -126,19 +128,35 @@ impl WasmModRuntime {
         let invalid = |e: wasmtime::Error| ModError::Invalid(e.root_cause().to_string());
         // Only binary components: nothing else is read by the compiler.
         let component = Component::from_binary(&self.engine, code).map_err(invalid)?;
+        let mut newer = false;
         for (name, _) in component.component_type().imports(&self.engine) {
             check_import(name, granted)?;
+            newer |= version(name).is_some_and(|v| v > INTERFACE);
         }
+        // A newer mod still runs if it only uses what is here.
+        let unfit = |e: wasmtime::Error| {
+            if newer {
+                ModError::Invalid("it needs a newer version of MapSloth".into())
+            } else {
+                invalid(e)
+            }
+        };
         let mut linker: Linker<State> = Linker::new(&self.engine);
         host::link(&mut linker, granted).map_err(invalid)?;
         Ok(Module {
             engine: self.engine.clone(),
-            pre: linker.instantiate_pre(&component).map_err(invalid)?,
+            pre: linker.instantiate_pre(&component).map_err(unfit)?,
             open_library: Arc::clone(&self.open_library),
             new_ids: Arc::clone(&self.new_ids),
             log: self.log_of(id),
         })
     }
+}
+
+/// The major and minor version an import's name ends with.
+fn version(import: &str) -> Option<(u64, u64)> {
+    let mut parts = import.split_once('@')?.1.split('.');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
 
 /// Whether a mod that is `granted` this may import `name`, e.g.

@@ -6,12 +6,12 @@ wit_bindgen::generate!({
     inline: "
         package example:misbehaving;
         world misbehaving {
-            import mapsloth:mods/log@1.0.0;
-            import mapsloth:mods/map-edit@1.0.0;
-            import mapsloth:mods/canvas@1.0.0;
-            export mapsloth:mods/commands@1.0.0;
-            export mapsloth:mods/tools@1.0.0;
-            export mapsloth:mods/exporters@1.0.0;
+            import mapsloth:mods/log@1.1.0;
+            import mapsloth:mods/map-edit@1.1.0;
+            import mapsloth:mods/canvas@1.1.0;
+            export mapsloth:mods/commands@1.1.0;
+            export mapsloth:mods/tools@1.1.0;
+            export mapsloth:mods/exporters@1.1.0;
         }
     ",
     generate_all,
@@ -23,7 +23,10 @@ use exports::mapsloth::mods::{
 };
 use mapsloth::mods::{
     log, map_edit,
-    types::{Color, NewLight, Point},
+    types::{
+        Color, GroundArea, GroundStroke, LiquidKind, NewLight, NewLiquid, NewPortal, Paint, Point,
+        PortalArea, PortalTarget, PortalTrigger,
+    },
 };
 
 struct Misbehaving;
@@ -43,6 +46,69 @@ fn light(x: f64) -> Result<String, String> {
         },
     })
 }
+
+const AT: Point = Point { x: 1.0, y: 1.0 };
+
+/// Whether liquids, paint and portals that make no sense are refused.
+fn no_strange_ground() -> bool {
+    let liquid = |outline, depth, layer| {
+        map_edit::add_liquid(&NewLiquid {
+            kind: LiquidKind::Lava,
+            outline,
+            islands: vec![],
+            depth,
+            layer,
+        })
+    };
+    let paint = Some(Paint::Texture("no asset".into()));
+    let stroke = |points, radius, paint| {
+        map_edit::paint_ground(&GroundStroke {
+            points,
+            radius,
+            softness: 0.5,
+            cover: 1.0,
+            paint,
+        })
+    };
+    let area = |edge, cover| {
+        map_edit::cover_ground(&GroundArea {
+            outline: vec![AT; 3],
+            edge,
+            cover,
+            paint: None,
+        })
+    };
+    let portal = |size, level, target| {
+        map_edit::add_portal(&NewPortal {
+            name: "Nowhere".into(),
+            start: PortalArea {
+                at: AT,
+                size,
+                level,
+                image: None,
+                facing: 0.0,
+            },
+            target,
+            both_ways: true,
+            trigger: PortalTrigger::Enter,
+        })
+    };
+    let nowhere = PortalTarget::Nowhere;
+    liquid(vec![AT; 2], None, None).is_err()
+        && liquid(vec![AT; 3], Some(-1.0), None).is_err()
+        && liquid(vec![AT; 3], None, Some(NO_ID.into())).is_err()
+        && stroke(vec![], 1.0, None).is_err()
+        && stroke(vec![AT], f64::INFINITY, None).is_err()
+        && stroke(vec![AT], 1.0, paint).is_err()
+        && area(1e9, 1.0).is_err()
+        && area(0.0, f64::NAN).is_err()
+        && portal(Point { x: 0.0, y: 1.0 }, None, nowhere.clone()).is_err()
+        && portal(AT, Some(NO_ID.into()), nowhere).is_err()
+        && portal(AT, None, PortalTarget::OtherMap("Elsewhere".into())).is_err()
+}
+
+/// An id nothing has.
+const NO_ID: &str = "00000000-0000-0000-0000-0000000000ff";
 
 impl commands::Guest for Misbehaving {
     fn list_commands() -> Vec<commands::Command> {
@@ -70,7 +136,8 @@ impl commands::Guest for Misbehaving {
                 let refused = light(f64::NAN).is_err()
                     && light(1e300).is_err()
                     && map_edit::remove("no-such-id").is_err()
-                    && map_edit::resize(Point { x: -1.0, y: 1e9 }).is_err();
+                    && map_edit::resize(Point { x: -1.0, y: 1e9 }).is_err()
+                    && no_strange_ground();
                 Ok(if refused {
                     "all refused"
                 } else {
